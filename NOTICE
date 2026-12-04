@@ -1,0 +1,33 @@
+Opstone AArch64 third-party notices
+
+This crate contains tables derived from capstone-engine/capstone, commit
+3fac3cfada378a610c23c39cc027df449c27f5be, and Rust adaptations of its
+AArch64 disassembler, addressing modes, printer, alias and metadata logic.
+The generators convert upstream TableGen output into Rust data and recipes.
+The instruction iterator, structured API and Rust formatting interface were
+written for Opstone. The reference and benchmark programs are development tools.
+
+Capstone Disassembly Engine, https://www.capstone-engine.org/
+Copyright (c) 2013, COSEINC. All rights reserved.
+Designed and implemented by Nguyen Anh Quynh <aquynh@gmail.com>.
+AArch64 sources credit Nguyen Anh Quynh, Rot127 <unisono@quyllur.org>,
+Dang Hoang Vu and the Capstone contributors. The Capstone BSD three-clause
+notice, conditions and disclaimer are reproduced in licenses/Capstone.txt.
+
+The translated LLVM AArch64 sources identify the LLVM Project and carry
+SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception. Opstone has modified
+these materials as described above. licenses/LLVM.txt reproduces the LLVM
+license and exceptions. The pinned Capstone distribution also carries the
+University of Illinois/NCSA LLVM release license, copyright (c) 2003-2013
+University of Illinois at Urbana-Champaign, reproduced in licenses/LLVM-NCSA.txt.
+
+Keep the applicable copyright notices, conditions, disclaimers, attribution
+and modification notices in source redistributions. Include this notice and
+the license texts in the documentation or accompanying materials for binary
+redistributions. The BSD and NCSA terms restrict use of contributor names
+for endorsement. The license texts contain the complete terms.
+
+The fixture runners read Capstone's YAML and legacy test files from the
+pinned checkout. The checkout retains the original test files and their
+notices. The benchmark workload source and its compiled instruction bytes
+are provided in tests/reference.

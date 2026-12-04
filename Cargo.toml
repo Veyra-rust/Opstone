@@ -1,0 +1,10 @@
+[package]
+name = "opstone"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust disassembly with structured AArch64 operands"
+license-file = "NOTICE"
+publish = false
+
+[lib]
+path = "src/lib.rs"

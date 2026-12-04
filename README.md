@@ -1,0 +1,75 @@
+# Opstone
+
+Opstone decodes AArch64 instructions into owned Rust records. The crate builds offline using the checked-in tables. The runtime is safe Rust with zero Cargo dependencies.
+
+```rust
+use opstone::{AArch64, Backend};
+use opstone::aarch64::{InstructionId, OperandValue, Register};
+
+fn main() -> Result<(), opstone::DecodeError> {
+    let engine = AArch64::default();
+    let bytes = [0x3f, 0x00, 0x02, 0xeb]; // cmp x1, x2
+    let insn = engine.decode_one(&bytes, 0x1000)?;
+    assert_eq!(insn.id, InstructionId::SUBS);
+    assert_eq!(insn.alias_id, Some(InstructionId::ALIAS_CMP));
+    assert_eq!(insn.operands[0].value, OperandValue::Register(Register::X1));
+    assert_eq!(insn.registers_written, [Register::NZCV]);
+    assert_eq!(insn.to_string(), "cmp x1, x2");
+    Ok(())
+}
+```
+
+`engine.instructions(&bytes, address)` yields a result for each instruction. Addresses wrap at 64 bits. An empty slice ends iteration normally. A short trailing word or invalid encoding yields one error at the failing address and ends iteration. `decode_one` distinguishes truncated input, invalid encodings, and recognized instructions with unsupported lowering. It returns architecturally suspect encodings accepted by the reference with the `soft_fail` flag.
+
+Each record includes the encoded word, byte size, address, canonical and alias IDs, ordered operands and their access modes, register reads and writes, writeback, post-index mode, condition code and flag updates. Memory operands retain signed displacements. PC-relative operands carry target addresses as the reference's signed 64-bit immediate bit pattern. Interpret those bits as `u64` for an address. The default byte order is little endian. The options on `AArch64` select big endian, Apple proprietary encodings, real instruction operands, relative branch text and syntax variants.
+
+Use `Display` for a complete instruction or `write_operands` to append operand text to an existing buffer. Decoding builds typed values and a display recipe for the original encoding. Rendering happens on request. The JSON-lines probe shows how to serialize the structured record and render its text independently. [Probe source](examples/probe.rs)
+
+## Build and verify
+
+```sh
+cargo build --offline --release --locked
+cargo test --offline --locked
+cargo build --offline --release --example probe
+tools/build-reference.sh /Volumes/owc/capstone
+python3 tools/upstream-tests.py /Volumes/owc/capstone
+python3 tools/differential.py --strict --real-details --alternate-options --random-count 65536
+python3 tools/check_raw.py --mutate
+python3 tools/check_coverage.py
+python3 tools/benchmark.py --rounds 4000 --samples 5
+```
+
+The verification tools require Python with PyYAML, a C compiler, CMake and the pinned source tree. On the machine used for this run the Rust tools were available by adding `/Volumes/owc/research/V8-audit/v8/third_party/rust-toolchain/bin` to `PATH`. The Cargo build itself requires only Rust. [Verification procedure](docs/verification.md) · [Measurements and coverage](docs/results.md)
+
+## Reference and generation
+
+The supplied checkout's default ref was `origin/next`. It had no local or remote-tracking `main`. The reference is its clean checked-out commit **3fac3cfada378a610c23c39cc027df449c27f5be**. All generation and tests in this milestone use that pin. Source paths below are relative to the reference checkout.
+
+| Stage | Capstone source and behavior | Rust implementation |
+| --- | --- | --- |
+| Framing | `cs.c` dispatches via the callbacks installed in `arch/AArch64/AArch64Module.c`. `AArch64Disassembler.c` requires four bytes and reads the word in the requested byte order. | `AArch64::decode_one` validates the slice and supplies a word to the backend. |
+| Recognition | `AArch64GenDisassemblerTables.inc` supplies the primary and fallback decoder programs. Predicates and operand helpers validate fields, choose an internal opcode, and construct an `MCInst`. `AArch64GenInstrInfo.inc` supplies tied and implicit operands. | `decode.rs` walks the tables, extracts fields and constructs an opcode plus ordered register/immediate values. `decode/operands.rs` implements the custom decoders. |
+| Public identity and access | `AArch64Mapping.c` and the `AArch64GenCSMappingInsn*` files map opcodes, implicit accesses and operand roles. `include/capstone/aarch64.h` defines the public IDs. | `metadata.rs` indexes deduplicated descriptions. The public record carries both canonical and alias IDs. |
+| Aliases, syntax and final detail | `AArch64InstPrinter.c`, `AArch64GenAsmWriter.inc` and `AArch64GenSystemOperands.inc` choose spelling, preferred aliases and operand forms. The mapping layer completes detail while printing. `fill_insn` extracts mnemonic and operand text. `AArch64_reg_access` combines implicit and explicit accesses. | `aliases.rs` and `writer.rs` select a typed display recipe. `detail.rs` resolves memory, vector, system and alias operands and their accesses. Formatting walks the saved recipe. |
+
+All table generators read versioned inputs from the reference Git object database. Running them in sequence reproduces the checked-in files in `src/aarch64`.
+
+```sh
+python3 tools/gen_decode.py /Volumes/owc/capstone
+python3 tools/gen_writer.py /Volumes/owc/capstone
+python3 tools/gen_metadata.py /Volumes/owc/capstone
+```
+
+The decoder generator extracts the two decision tables, operand programs, register classes and instruction descriptors from the generated decoder, instruction and register includes plus `AArch64Disassembler.c`. The writer generator uses the asm writer, register info and system operand includes. It evaluates TableGen's opcode switches once at generation time with symbolic operand-printer calls. The metadata generator reads the public header, instruction and operand mappings, alias maps and system operand definitions. No fixture bytes or expected disassemblies are generation inputs. Keep the third-party notices and full license texts with distributions. [Attribution and license requirements](NOTICE)
+
+## Compatibility scope
+
+The compatibility target is the full-detail AArch64 backend at the recorded commit. Capstone's default non-Apple feature predicates accept extensions from several CPU generations. Opstone follows that behavior and separately gates the Apple encodings. Successful disassembly therefore describes the instruction encoding; CPU-specific execution support needs a separate feature check.
+
+The Rust API uses owned values, optional fields and typed decode errors. It preserves numeric operand and instruction identifiers wherever a public ID exists. A real-operand record can include the reference's empty operand slot (`OperandValue::Invalid`), or an alias-specific register access in addition to the encoded operands. Instruction-group enumeration, skip-data callbacks and the Capstone C ABI are outside this milestone. The tests compare the record fields listed in the verification procedure.
+
+## Reuse for another architecture
+
+The `Backend` and `InstructionSize` traits, address-aware iterator and error model can serve a variable-width backend. A new backend chooses its record and reports each instruction's size. The tests exercise termination on failure and address wraparound. The oracle protocol, per-field comparison and benchmark driver can be reused with an architecture-specific record adapter and corpus.
+
+An architecture with LLVM TableGen input can use the same approach to decision tables and typed formatter recipes. Its public IDs, feature predicates, operand decoders, register classes, alias precedence and detail rules need their own generator inputs and tests. The AArch64 fixture results specifically depend on treating display operands and real operands as distinct views.
