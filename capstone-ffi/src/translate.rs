@@ -116,6 +116,7 @@ static BPF_CLASSIC: Names = Names::new(
 );
 pub(crate) static BPF_EXTENDED: Names =
     Names::new(bpf_names::EXT_INSN, bpf_names::EXT_REG, bpf_names::GROUP);
+static C64X: Names = Names::new(C64X_INSN, C64X_REG, C64X_GROUP);
 #[path = "m680x_names.rs"]
 mod m680x_names;
 static M680X: Names = Names::new(m680x_names::INS, m680x_names::REG, m680x_names::GRP);
@@ -131,6 +132,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         5 => Some(&SPARC),
         7 => Some(&XCORE),
         10 => Some(&M680X),
+        9 => Some(&C64X),
         11 => Some(&EVM),
         12 => Some(&MOS),
         13 => Some(&WASM),
@@ -146,7 +148,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         2 => mode & !0x8000_00fc == 0,
         3 => mode & !14 == 0,
         5 => mode & !0x8000_0010 == 0,
-        7 => mode & !0x8000_0000 == 0,
+        7 | 9 => mode & !0x8000_0000 == 0,
         10 => opstone::m680x::Cpu::from_mode(mode).is_some(),
         11 | 13 => mode == 0,
         12 => mode & !0x6e == 0,
@@ -703,15 +705,13 @@ fn arm_record(
     r.flow(i.flow);
     Some(r)
 }
-pub fn decode(
-    arch: u32,
-    mode: u32,
+pub(super) fn decode(
+    cfg: &crate::Config,
     bytes: &[u8],
     pc: u64,
     stream: &mut StreamState,
-    unsigned: bool,
-    syntax: usize,
 ) -> Option<Record> {
+    let (arch, mode, syntax, unsigned) = (cfg.arch, cfg.mode, cfg.syntax, cfg.unsigned);
     let endian = if mode >> 31 != 0 {
         Endian::Big
     } else {
@@ -723,6 +723,7 @@ pub fn decode(
         3 => x86_stable::decode(bytes, pc, mode, syntax, unsigned),
         7 => crate::xcore::decode(bytes, pc),
         10 => crate::m680x::decode(bytes, pc, mode, unsigned),
+        9 => crate::tms320c64x::decode(bytes, pc, endian, cfg.detail),
         11 => crate::evm::decode(bytes, pc),
         12 => crate::mos::decode(bytes, pc, mode, syntax),
         13 => crate::wasm::decode(bytes, pc),

@@ -86,3 +86,31 @@ def measure(mode, arch_id, corpus, count, rounds, samples_per_engine, mode_bits=
     )
     (out / "benchmark.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: v for k, v in report.items() if k != "samples"}, indent=2))
+
+
+def witness_corpus(arch, mode_bits, case_mode, id_count, cases, prefix):
+    # Use the reference as the sole selector of one example for each public ID.
+    directory = WORK / "reference"
+    os.environ["LIBCAPSTONE_PATH"] = str(directory)
+    sys.path.insert(0, str(WORK / "upstream/bindings/python"))
+    import capstone as cs
+
+    assert Path(cs._cs._name).resolve().parent == directory.resolve()
+    handle = cs.Cs(arch, mode_bits)
+    handle.detail = True
+    witnesses = {}
+    for _, mode, flags, data, _ in cases():
+        if mode != case_mode or flags:
+            continue
+        record = next(handle.disasm(data, 0x1000, count=1), None)
+        if record is not None:
+            witnesses.setdefault(record.id, bytes(record.bytes))
+        if len(witnesses) == id_count:
+            break
+    if len(witnesses) != id_count:
+        raise ValueError("missing instruction IDs")
+    data = prefix + b"".join(witnesses[key] for key in sorted(witnesses))
+    decoded = list(handle.disasm(data, 0x1000))
+    if sum(i.size for i in decoded) != len(data):
+        raise ValueError("incomplete benchmark stream")
+    return data, len(decoded)

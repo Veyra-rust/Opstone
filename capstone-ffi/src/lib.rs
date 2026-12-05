@@ -3,10 +3,10 @@
 #![allow(clippy::missing_safety_doc)]
 mod access;
 mod allocation;
-mod callback_print;
 #[allow(dead_code, non_camel_case_types, non_upper_case_globals)]
 mod bindings;
 mod bpf;
+mod callback_print;
 mod evm;
 mod m680x;
 mod mips;
@@ -14,6 +14,7 @@ mod mos;
 mod names;
 mod riscv;
 mod sparc;
+mod tms320c64x;
 mod translate;
 mod wasm;
 mod xcore;
@@ -187,7 +188,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 5 => OK,
         1 if cfg.arch == 10 => OK,
-        1 if matches!(cfg.arch, 0 | 1 | 7 | 11 | 14 | 15)
+        1 if matches!(cfg.arch, 0 | 1 | 7 | 9 | 11 | 14 | 15)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
             || (cfg.arch == 12 && value == 5) =>
@@ -203,6 +204,10 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         3 if cfg.arch == 11 || (cfg.arch == 7 && value & !0x8000_0000 == 0) => OK,
         3 if cfg.arch == 2 && value & !0x8000_00fc == 0 => {
             cfg.mode = value as u32 | if value & 64 != 0 { 4 } else { 0 };
+            OK
+        }
+        3 if cfg.arch == 9 && value & !0x8000_0000 == 0 => {
+            cfg.mode |= value as u32;
             OK
         }
         3 if cfg.arch == 15 && value & !7 == 0 => OK,
@@ -282,15 +287,7 @@ fn next(
     if remaining.is_empty() {
         return None;
     }
-    let rec = translate::decode(
-        cfg.arch,
-        cfg.mode,
-        remaining,
-        pc,
-        &mut lock(state),
-        cfg.unsigned,
-        cfg.syntax,
-    );
+    let rec = translate::decode(cfg, remaining, pc, &mut lock(state));
     let mut slot = empty_insn();
     slot.address = pc;
     let (n, extra, skipped) = if let Some(rec) = rec {
@@ -313,6 +310,7 @@ fn next(
             0 if cfg.mode & 16 != 0 => 2,
             0..=2 | 5 => 4,
             7 => 2,
+            9 => 4,
             14 => 8,
             15 if cfg.mode & 4 != 0 => 2,
             15 => 4,
@@ -556,6 +554,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             5 => d.sparc.op_count,
             7 => d.xcore.op_count,
             10 => d.m680x.op_count,
+            9 => d.tms320c64x.op_count,
             11 => 0,
             14 => d.bpf.op_count,
             15 => d.riscv.op_count,
@@ -571,6 +570,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 5 => d.sparc.operands.get(i).map(|o| o.type_),
                 7 => d.xcore.operands.get(i).map(|o| o.type_),
                 10 => d.m680x.operands.get(i).map(|o| o.type_),
+                9 => d.tms320c64x.operands.get(i).map(|o| o.type_),
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
                 14 => d.bpf.operands.get(i).map(|o| o.type_),
                 15 => d.riscv.operands.get(i).map(|o| o.type_),

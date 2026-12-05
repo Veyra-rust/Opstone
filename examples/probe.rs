@@ -257,10 +257,7 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
             (usize::from(i.id.0) + i.operands.len(), 0)
         }),
         "sparc" => bench(path, rounds, opstone::sparc::Sparc::default(), |i| {
-            (
-                usize::from(i.id.0) + i.operands.len(),
-                i.implicit_reads().count() + i.implicit_writes().count(),
-            )
+            (usize::from(i.id.0) + i.operands.len(),i.implicit_reads().count()+i.implicit_writes().count())
         }),
         "mips32" => bench(
             path,
@@ -273,6 +270,7 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
                 )
             },
         ),
+        "tms320c64x" => run!(opstone::tms320c64x::Tms320C64x {endian: Endian::Big, detail: true}),
         "m680x" => run!(opstone::m680x::M680x::new(opstone::m680x::Cpu::Hd6309)),
         "xcore" => run!(opstone::xcore::XCore),
         "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),

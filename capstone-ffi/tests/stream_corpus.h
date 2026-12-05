@@ -1,6 +1,6 @@
 // Shared public-ABI runner for fixed-size binary requests from
 // stream_corpus.py.
-static int run_stream_corpus(cs_arch arch, const cs_mode *modes, size_t nmode,
+static int run_stream_modes(cs_arch arch, const cs_mode *modes, size_t nmode, size_t detailed_modes,
                              void (*record)(csh, const cs_insn *)) {
   csh handles[32];
   cs_insn *slots[32];
@@ -9,7 +9,7 @@ static int run_stream_corpus(cs_arch arch, const cs_mode *modes, size_t nmode,
   for (unsigned m = 0; m < nmode; ++m) {
     if (cs_open(arch, modes[m], &handles[m]))
       return EXIT_FAILURE;
-    if (cs_option(handles[m], CS_OPT_DETAIL, CS_OPT_ON))
+    if (cs_option(handles[m], CS_OPT_DETAIL, m < detailed_modes ? CS_OPT_ON : CS_OPT_OFF))
       return EXIT_FAILURE;
     if (!(slots[m] = cs_malloc(handles[m])))
       return EXIT_FAILURE;
@@ -53,4 +53,9 @@ static int run_stream_corpus(cs_arch arch, const cs_mode *modes, size_t nmode,
     cs_close(&handles[m]);
   }
   return ferror(stdin) ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
+static inline int run_stream_corpus(cs_arch arch, const cs_mode *modes, size_t nmode,
+                                    void (*record)(csh, const cs_insn *)) {
+  return run_stream_modes(arch, modes, nmode, nmode, record);
 }

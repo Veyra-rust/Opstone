@@ -12,6 +12,7 @@ pub mod mos65xx;
 pub mod riscv;
 pub mod sparc;
 mod tablegen;
+pub mod tms320c64x;
 pub mod wasm;
 pub mod x86;
 pub mod xcore;
