@@ -8,8 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void *live[32];
-static unsigned calls, reject, issued;
+static void *live[128];
+static unsigned calls, reject, issued, reject_resize;
 static const csh *closing;
 static unsigned id(const void *p) {
   if (!p)
@@ -36,7 +36,7 @@ static void *zero(size_t n, size_t s) {
 static void *resize(void *p, size_t n) {
   unsigned old = id(p);
   printf(" R%u:%zu", old, n);
-  if (++calls == reject)
+  if (++calls == reject || reject_resize)
     return NULL;
   void *q = realloc(p, n);
   if (q) {
@@ -75,7 +75,9 @@ static void release_b(void *p) {
 }
 static const cs_opt_mem first = {allocate, zero, resize, release, vsnprintf};
 static int switch_during_print;
+static unsigned b_fragments;
 static int format_b(char *dst, size_t n, const char *fmt, va_list ap) {
+  ++b_fragments;
   printf(" BP");
   if (switch_during_print) {
     switch_during_print = 0;
@@ -194,7 +196,9 @@ static void switch_hooks(unsigned arch, int during_print) {
   csh h = 0;
   calls = issued = reject = 0;
   printf("switch=%u/%d", arch, during_print);
-  const struct sample *s = &samples[arch];
+  /* ADD with shifted immediate calls the formatter three times. */
+  static const struct sample shifted = {0, 4, {0xad, 0xfc, 0x7f, 0x11}};
+  const struct sample *s = during_print ? &shifted : &samples[arch];
   assert(!cs_open((cs_arch)arch, (cs_mode)s->mode, &h));
   cs_insn *old = cs_malloc(h);
   assert(old);
@@ -202,9 +206,12 @@ static void switch_hooks(unsigned arch, int during_print) {
   const uint8_t *p = s->bytes;
   size_t size = s->len;
   uint64_t pc = 0;
+  b_fragments = 0;
   switch_during_print = during_print;
   assert(cs_disasm_iter(h, &p, &size, &pc, old));
   assert(!switch_during_print);
+  if (during_print)
+    assert(b_fragments == 1);
   printf(" iter=%s", old->mnemonic);
   cs_free(old, 1);
   uint8_t code[40 * 8];
@@ -221,6 +228,34 @@ static void switch_hooks(unsigned arch, int during_print) {
   closing = NULL;
   assert(!h);
   assert(!cs_option(0, CS_OPT_MEM, (size_t)&first));
+  putchar('\n');
+}
+static void failed_resize(unsigned words, int detail, int skip) {
+  const struct sample *s = &samples[CS_ARCH_ARM64];
+  csh h = 0;
+  calls = issued = reject = 0;
+  printf("failed resize=%u/%d/%d", words, detail, skip);
+  assert(!cs_open(CS_ARCH_ARM64, 0, &h));
+  assert(!cs_option(h, CS_OPT_DETAIL, detail ? CS_OPT_ON : CS_OPT_OFF));
+  assert(!cs_option(h, CS_OPT_SKIPDATA, skip ? CS_OPT_ON : CS_OPT_OFF));
+  uint8_t code[33 * 4];
+  assert(words <= 33);
+  for (unsigned i = 0; i < words; ++i)
+    memcpy(code + 4 * i, s->bytes, 4);
+  if (skip)
+    memset(code, 255, 4);
+  reject_resize = 1;
+  cs_insn *rows = (cs_insn *)(uintptr_t)77;
+  size_t n = cs_disasm(h, code, words * 4, 0, 0, &rows);
+  printf(" count=%zu null=%u errno=%u", n, rows == NULL, cs_errno(h));
+  assert(!n && rows == NULL && cs_errno(h) == CS_ERR_MEM);
+  reject_resize = 0;
+  n = cs_disasm(h, s->bytes, 4, 0, 1, &rows);
+  assert(n == 1 && cs_errno(h) == CS_ERR_OK);
+  cs_free(rows, n);
+  cs_close(&h);
+  for (unsigned i = 1; i <= issued; ++i)
+    assert(!live[i]);
   putchar('\n');
 }
 static void probe(unsigned arch, unsigned mode, unsigned fail) {
@@ -267,6 +302,10 @@ int main(int argc, char **argv) {
         bpf_failure();
     }
   if (mask & (1u << CS_ARCH_ARM64)) {
+    for (unsigned i = 0; i < 2; ++i)
+      for (int detail = 0; detail <= 1; ++detail)
+        for (int skip = 0; skip <= 1; ++skip)
+          failed_resize(i ? 33 : 3, detail, skip);
     mnemonic_nodes(CS_ARCH_ARM64);
     switch_hooks(CS_ARCH_ARM64, 0);
     switch_hooks(CS_ARCH_ARM64, 1);

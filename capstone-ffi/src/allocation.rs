@@ -255,6 +255,26 @@ impl Allocation {
         self.details.push(block);
         Some(())
     }
+    fn release_details(&mut self) {
+        for slot in &mut self.details {
+            if slot.is_some() {
+                drop(slot.take());
+            } else if let Some(free) = active_free(self.slots.free) {
+                unsafe { free(ptr::null_mut()) };
+            }
+        }
+    }
+
+    fn resize(&mut self, heap: Heap, count: usize, has_detail: bool) -> Option<()> {
+        let result = heap.resize(&mut self.slots, count);
+        if result.is_none() && has_detail {
+            // The cleanup loop visits every retained row, including skipdata
+            // records whose detail buffer was already freed during decoding.
+            self.release_details();
+        }
+        result
+    }
+
     fn publish(self) -> *mut cs_insn {
         let p = self.slots.address;
         lock(&BLOCKS).insert(p, self);
@@ -324,7 +344,7 @@ pub(super) fn allocate_bulk(
             if n == capacity {
                 chunk = chunk.checked_mul(8)? / 5;
                 capacity = capacity.checked_add(chunk)?;
-                engine.heap.resize(&mut block.slots, capacity)?;
+                block.resize(engine.heap, capacity, has_detail)?;
             }
         }
         let n = block.details.len();
@@ -332,7 +352,7 @@ pub(super) fn allocate_bulk(
             return Some((0, ptr::null_mut()));
         }
         if n != capacity {
-            engine.heap.resize(&mut block.slots, n)?;
+            block.resize(engine.heap, n, has_detail)?;
         }
         Some((n, block.publish()))
     })();
@@ -344,13 +364,7 @@ pub(super) fn allocate_bulk(
 pub(super) fn release(p: *mut cs_insn) {
     let owner = lock(&BLOCKS).remove(&(p as usize));
     if let Some(mut owner) = owner {
-        for slot in &mut owner.details {
-            if slot.is_some() {
-                drop(slot.take());
-            } else if let Some(free) = active_free(owner.slots.free) {
-                unsafe { free(ptr::null_mut()) }
-            }
-        }
+        owner.release_details();
     } else if p.is_null() {
         let free = lock(&HOOKS).and_then(|h| h.free);
         if let Some(free) = free {
