@@ -5,25 +5,19 @@ mod data;
 pub(super) fn decode(
     bytes: &[u8],
     pc: u64,
-    mode: u32,
+    mode_mask: u32,
     syntax: usize,
     unsigned: bool,
 ) -> Option<Record> {
-    let mode = if mode & 2 != 0 {
-        x86::Mode::X16
-    } else if mode & 4 != 0 {
-        x86::Mode::X32
-    } else {
-        x86::Mode::X64
-    };
-    let i = crate::callback_print::x86::instruction(bytes, pc, mode, syntax)?;
+    let mode = crate::callback_print::x86::decode_mode(mode_mask);
+    let i = crate::callback_print::x86::instruction(bytes, pc, mode_mask, syntax)?;
     let display = i.display_with(if syntax == 2 {
         x86::Syntax::Att
     } else {
         x86::Syntax::Intel
     });
     let m = display.mnemonic();
-    let args = crate::callback_print::x86::operand_text(&i, mode, syntax, unsigned);
+    let args = crate::callback_print::x86::operand_text(&i, mode_mask, syntax, unsigned);
     let mut operands = display.operands();
     let code = i.encoding.opcode[0];
     if syntax == 2
@@ -230,7 +224,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, _syntax: usize) {
         d.regs_write_count = 1;
     }
     let op = unsafe { &d.__bindgen_anon_1.x86 }.opcode[0];
-    if matches!(op,0xa4..=0xa7|0xaa..=0xaf) && mode != 4 {
+    if matches!(op,0xa4..=0xa7|0xaa..=0xaf) && matches!(mode, 2 | 8) {
         let canonical = X86.lookup('i', r.id).and_then(|n| n.to_str().ok());
         for rs in [
             &mut d.regs_read[..usize::from(d.regs_read_count)],
@@ -258,10 +252,10 @@ pub(super) fn finish(r: &mut Record, mode: u32, _syntax: usize) {
         d.regs_write_count = rs.len() as u8;
     }
     if r.mnemonic.starts_with("rep") && matches!(op,0x6c..=0x6f|0xa4..=0xa7|0xaa..=0xaf) {
-        let count = csreg(match mode {
-            2 => "cx",
-            4 => "ecx",
-            _ => "rcx",
+        let count = csreg(match crate::callback_print::x86::decode_mode(mode) {
+            x86::Mode::X16 => "cx",
+            x86::Mode::X32 => "ecx",
+            x86::Mode::X64 => "rcx",
         });
         d.regs_read[usize::from(d.regs_read_count)] = count;
         d.regs_read_count += 1;
@@ -269,26 +263,68 @@ pub(super) fn finish(r: &mut Record, mode: u32, _syntax: usize) {
         d.regs_write_count += 1;
     }
     if matches!(name, "loop" | "loope" | "loopne") {
-        let count = csreg(match mode {
-            2 => "cx",
-            4 => "ecx",
-            _ => "rcx",
-        });
-        d.regs_read[0] = count;
-        d.regs_write[0] = count;
-        d.regs_write_count = 1;
-        d.regs_read_count = if name == "loop" {
-            1
+        if let Some(count) = match mode {
+            2 => Some("cx"),
+            4 => Some("ecx"),
+            8 => Some("rcx"),
+            _ => None,
+        } {
+            d.regs_read[0] = csreg(count);
+            d.regs_write[0] = csreg(count);
+            d.regs_read_count = 1;
+            d.regs_write_count = 1;
         } else {
+            // The release copies an empty implicit list, then stores EFLAGS
+            // at index one for conditional loops, exposing a zero first slot.
+            d.regs_read[0] = 0;
+        }
+        if name != "loop" {
             d.regs_read[1] = csreg("eflags");
-            2
-        };
+            d.regs_read_count = 2;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zero_mask_uses_64_bit_registers_and_32_bit_relative_targets() {
+        let pc = u64::MAX - 7;
+        let branch = decode(&[0x48, 0x75, 0xa2], pc, 0, 0, false).unwrap();
+        assert_eq!(branch.args, "0xffffff9d");
+        let detail = unsafe { &branch.detail.__bindgen_anon_1.x86 };
+        assert_eq!(
+            unsafe { detail.operands[0].__bindgen_anon_1.imm },
+            0xffffff9d
+        );
+
+        let insd = decode(&[0x6d], pc, 0, 0, false).unwrap();
+        assert_eq!(insd.args, "dword ptr es:[rdi], dx");
+        let memory = unsafe {
+            insd.detail.__bindgen_anon_1.x86.operands[0]
+                .__bindgen_anon_1
+                .mem
+        };
+        assert_eq!(
+            (memory.segment, memory.base),
+            (X86.reg(Some("es")), X86.reg(Some("rdi")))
+        );
+    }
+
+    #[test]
+    fn combined_mode_decode_prioritizes_16_then_32() {
+        for (mode, expected) in [
+            (6, "word ptr es:[di], dx"),
+            (10, "word ptr es:[di], dx"),
+            (12, "dword ptr es:[edi], dx"),
+            (14, "word ptr es:[di], dx"),
+        ] {
+            let i = decode(&[0x6d], 0, mode, 0, false).unwrap();
+            assert_eq!(i.args, expected);
+        }
+    }
+
     #[test]
     fn redundant_rex_w_preserves_push_encoding_metadata() {
         let r = decode(&[0x66, 0x48, 0x68, 0, 0, 0, 0], 0, 8, 0, false).unwrap();

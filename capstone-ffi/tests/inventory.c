@@ -3,6 +3,7 @@
 #include <capstone/capstone.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define LIMITS(a) {a##_INS_ENDING, a##_REG_ENDING, a##_GRP_ENDING}
@@ -45,6 +46,68 @@ static void modes(void) {
            (UINT64_C(1) << 32) | mode);
 #endif
     cs_close(&baseline);
+  }
+}
+
+// Each accepted flag combination is used both at open and on an existing
+// handle. Some backends retain their initial CPU when CS_OPT_MODE changes.
+static void decode_profiles(unsigned arch, uint32_t mode) {
+  for (unsigned change = 0; change < 2; change++) {
+    csh h = 0;
+    if (cs_open((cs_arch)arch, (cs_mode)(change ? initial_mode[arch] : mode), &h))
+      continue;
+    if (change)
+      cs_option(h, CS_OPT_MODE, mode);
+    cs_option(h, CS_OPT_DETAIL, CS_OPT_ON);
+    cs_insn *slot = cs_malloc(h);
+    if (!slot)
+      exit(EXIT_FAILURE);
+    for (unsigned sample = 0; sample < 32; sample++) {
+      uint8_t input[16] = {0};
+      if (sample) {
+        for (unsigned j = 0; j < sizeof(input); j++)
+          input[j] = (uint8_t)(73 * sample + (37 + sample) * j);
+      }
+      size_t len = sample % 4 == 3 ? 1 + (sample / 4) % 4 : sizeof(input);
+      for (unsigned iter = 0; iter < 2; iter++) {
+        const uint8_t *cursor = input;
+        size_t left = len;
+        uint64_t pc = UINT64_MAX - 7;
+        cs_insn *row = slot;
+        bool ok = iter ? cs_disasm_iter(h, &cursor, &left, &pc, slot)
+                       : cs_disasm(h, input, len, pc, 1, &row) != 0;
+        printf("mode-record %u %08" PRIx32 " %u %u %u ", arch, mode, change,
+               sample, iter);
+        for (size_t j = 0; j < len; j++)
+          printf("%02x", (unsigned)input[j]);
+        printf("\t%u|%u|%zu|%zu|%" PRIu64, ok, cs_errno(h),
+               (size_t)(cursor - input), left, pc);
+        if (ok) {
+          if (row->size > sizeof(row->bytes) || !row->detail)
+            exit(EXIT_FAILURE);
+          printf("|%u|%u|%" PRIu64 "|%s|%s|", row->id, row->size,
+                 row->address, row->mnemonic, row->op_str);
+          for (size_t j = 0; j < row->size; j++)
+            printf("%02x", (unsigned)row->bytes[j]);
+          const cs_detail *d = row->detail;
+          putchar('|');
+          for (unsigned j = 0; j < d->groups_count; j++)
+            printf("%u,", d->groups[j]);
+          putchar('|');
+          for (unsigned j = 0; j < d->regs_read_count; j++)
+            printf("%u,", d->regs_read[j]);
+          putchar('|');
+          for (unsigned j = 0; j < d->regs_write_count; j++)
+            printf("%u,", d->regs_write[j]);
+          printf("|%u", d->writeback);
+        }
+        putchar('\n');
+        if (!iter && ok)
+          cs_free(row, 1);
+      }
+    }
+    cs_free(slot, 1);
+    cs_close(&h);
   }
 }
 
@@ -298,8 +361,12 @@ int main(int argc, char **argv) {
   else {
     unsigned a;
     uint32_t m;
-    while (scanf("%u %" SCNx32, &a, &m) == 2)
-      profile(a, m, argv[1]);
+    while (scanf("%u %" SCNx32, &a, &m) == 2) {
+      if (!strcmp(argv[1], "decode"))
+        decode_profiles(a, m);
+      else
+        profile(a, m, argv[1]);
+    }
   }
   return ferror(stdin) || ferror(stdout);
 }

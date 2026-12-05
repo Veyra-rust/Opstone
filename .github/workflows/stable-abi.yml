@@ -147,6 +147,8 @@ jobs:
             target/stable-abi/sparc/summary.json
             target/stable-abi/xcore/summary.json
             target/stable-abi/riscv/summary.json
+            target/stable-abi/x86-expanded/public-ids.json
+            target/stable-abi/x86-expanded/public-id-witnesses.json
             target/stable-abi/x86-expanded/witnesses.json
             target/stable-abi/x86-expanded/summary.json
             target/stable-abi/x86-expanded/mismatches.jsonl

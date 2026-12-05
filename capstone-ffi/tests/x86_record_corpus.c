@@ -75,12 +75,14 @@ static void record(csh h, const cs_insn *i, int detailed) {
   }
 }
 int main(void) {
-  const cs_mode modes[] = {CS_MODE_16, CS_MODE_32, CS_MODE_64};
+  const cs_mode modes[] = {CS_MODE_16, CS_MODE_32, CS_MODE_64, 0,
+                           6,          10,         12,         14};
+  enum { mode_count = sizeof modes / sizeof *modes };
   const size_t syntax[] = {CS_OPT_SYNTAX_INTEL, CS_OPT_SYNTAX_ATT,
                            CS_OPT_SYNTAX_MASM};
-  csh handles[3][3];
-  cs_insn *slots[3][3];
-  for (unsigned m = 0; m < 3; m++)
+  csh handles[mode_count][3];
+  cs_insn *slots[mode_count][3];
+  for (unsigned m = 0; m < mode_count; m++)
     for (unsigned s = 0; s < 3; s++) {
       if (cs_open(CS_ARCH_X86, modes[m], &handles[m][s]))
         return 1;
@@ -95,7 +97,7 @@ int main(void) {
     unsigned m = row[0], s = row[1], opts = row[2];
     size_t n = row[3];
     uint64_t pc = 0;
-    if (m > 2 || s > 2 || n > 16)
+    if (m >= mode_count || s > 2 || n > 16)
       return 1;
     for (unsigned i = 0; i < 8; i++)
       pc |= (uint64_t)row[4 + i] << (i * 8);
@@ -104,6 +106,16 @@ int main(void) {
     const uint8_t *p = row + 12;
     if (cs_option(h, CS_OPT_UNSIGNED, opts & 2 ? CS_OPT_ON : CS_OPT_OFF) ||
         cs_option(h, CS_OPT_DETAIL, opts & 4 ? CS_OPT_OFF : CS_OPT_ON))
+      return 1;
+    cs_opt_mnem rename = {X86_INS_NOP, "lock"};
+    if (opts & 16) {
+      rename.id = X86_INS_VPCMP;
+      rename.mnemonic = "prefix";
+    } else if (opts & 32) {
+      rename.id = X86_INS_VPCMPB;
+      rename.mnemonic = "byte";
+    }
+    if ((opts & 56) && cs_option(h, CS_OPT_MNEMONIC, (size_t)&rename))
       return 1;
     if (opts & 1) {
       if (cs_disasm_iter(h, &p, &n, &pc, slot))
@@ -119,9 +131,12 @@ int main(void) {
       if (!(opts & 1))
         cs_free(i, 1);
     }
+    rename.mnemonic = NULL;
+    if ((opts & 56) && cs_option(h, CS_OPT_MNEMONIC, (size_t)&rename))
+      return 1;
     printf("#%zu,%" PRIx64 "\n", n, pc);
   }
-  for (unsigned m = 0; m < 3; m++)
+  for (unsigned m = 0; m < mode_count; m++)
     for (unsigned s = 0; s < 3; s++) {
       cs_free(slots[m][s], 1);
       cs_close(&handles[m][s]);

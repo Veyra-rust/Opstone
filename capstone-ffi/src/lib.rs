@@ -360,20 +360,27 @@ fn next(
             ctext(&mut slot.op_str, &rec.args);
         }
         // The application's formatter can change this list while printing.
-        let name = lock(&h.mnemonic).get(&rec.id).cloned();
+        // fill_insn applies mnemonic overrides to the mapped x86 opcode.
+        // cs_disasm and cs_disasm_iter apply the predicate ID adjustment later.
+        const X86_INS_VCMP: u32 = 797;
+        let mnemonic_id = if cfg.arch == 3 && rec.id != X86_INS_VCMP {
+            rec.id - unsafe { rec.detail.__bindgen_anon_1.x86.avx_cc }
+        } else {
+            rec.id
+        };
+        let name = lock(&h.mnemonic).get(&mnemonic_id).cloned();
         if let Some(name) = name {
             let table = if cfg.arch == 14 && cfg.mode & 1 != 0 {
                 Some(&translate::BPF_EXTENDED)
             } else {
                 translate::names(cfg.arch)
             };
-            if let Some(canonical) = table.and_then(|t| t.lookup('i', rec.id)) {
+            if let Some(canonical) = table.and_then(|t| t.lookup('i', mnemonic_id)) {
                 name.apply(canonical, &mut slot.mnemonic);
             }
         }
         // 5.0.9 cs_disasm_iter adds the comparison predicate after fill_insn.
         // The bulk entry point explicitly exempts X86_INS_VCMP.
-        const X86_INS_VCMP: u32 = 797;
         if iterator && cfg.arch == 3 && slot.id == X86_INS_VCMP {
             slot.id += unsafe { rec.detail.__bindgen_anon_1.x86.avx_cc };
         }

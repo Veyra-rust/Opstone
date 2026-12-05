@@ -348,7 +348,7 @@ fn implicit(
 impl Backend for X86 {
     type Record = Instruction;
     fn decode_one(&self, bytes: &[u8], address: u64) -> Result<Instruction, DecodeError> {
-        self.decode_version::<false>(bytes, address)
+        self.decode_version::<false>(bytes, address, true)
     }
 }
 impl X86 {
@@ -356,13 +356,26 @@ impl X86 {
     #[cfg(feature = "capstone5")]
     #[doc(hidden)]
     pub fn decode_capstone5(&self, bytes: &[u8], address: u64) -> Result<Instruction, DecodeError> {
-        self.decode_version::<true>(bytes, address)
+        self.decode_version::<true>(bytes, address, true)
+    }
+
+    /// Decode with the effective register mode and the literal 5.0.9 C mode mask.
+    #[cfg(feature = "capstone5")]
+    #[doc(hidden)]
+    pub fn decode_capstone5_mask(
+        &self,
+        bytes: &[u8],
+        address: u64,
+        mode_mask: u32,
+    ) -> Result<Instruction, DecodeError> {
+        self.decode_version::<true>(bytes, address, matches!(mode_mask, 2 | 4 | 8))
     }
 
     fn decode_version<const STABLE: bool>(
         &self,
         bytes: &[u8],
         address: u64,
+        single_mode: bool,
     ) -> Result<Instruction, DecodeError> {
         let mode = self.mode;
         let e = encoding::identify::<STABLE>(bytes, address, mode)?;
@@ -502,14 +515,36 @@ impl X86 {
                     & 3) as u8,
             );
             let (value, width) = match slot {
-                Register(r) => (Register(r), tables::width(r, mode)),
-                Memory(m) => (Memory(m), mem_width(p, first, rec.id, mode)),
+                Register(r) => (
+                    Register(r),
+                    tables::width(r, if single_mode { mode } else { Mode::X32 }),
+                ),
+                Memory(mut m) => {
+                    let mut width = mem_width(p, first, rec.id, mode);
+                    if STABLE && !single_mode {
+                        // These 5.0.9 printers switch on the entire handle mode.
+                        if matches!(p, p::DstIdx8 | p::DstIdx16 | p::DstIdx32 | p::DstIdx64) {
+                            m.segment = Some(self::Register::ES);
+                        }
+                        if p == p::opaquemem
+                            || (p == p::f32mem
+                                && matches!(rec.id, InstructionId::FLDENV | InstructionId::FNSTENV))
+                        {
+                            width = 0;
+                        }
+                    }
+                    (Memory(m), width)
+                }
                 Immediate(v) if p == p::PCRelImm => {
                     let target = mask(
                         address
                             .wrapping_add(input.pos as u64)
                             .wrapping_add_signed(v) as i64,
-                        if mode == Mode::X64 { 64 } else { 32 },
+                        if mode == Mode::X64 && single_mode {
+                            64
+                        } else {
+                            32
+                        },
                     );
                     insn.target = Some(target as u64);
                     (

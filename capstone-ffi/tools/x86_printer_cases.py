@@ -60,3 +60,10 @@ def cases():
         for b in sorted(data):
             for syntax in (0, 2, 4):
                 yield 3, bits // 8, syntax, b
+    for mask in (0, 6, 10, 12, 14):
+        controls = ["6c", "6d", "4875a2", "477bafe3", "f2a6", "0f22c1", "e8feffffff"]
+        if mask == 0:
+            controls.append("a00000000000000080")
+        for text in controls:
+            for syntax in (0, 2, 4):
+                yield 3, mask, syntax, bytes.fromhex(text)

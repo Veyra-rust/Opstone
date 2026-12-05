@@ -11,7 +11,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 0 | ARM | A32, Thumb/Thumb-2, M-class, v8, little/big endian | Implemented. All 449 assignable IDs have exact public-record witnesses. [Encoding and profile checks](arm-stable.md) |
 | 1 | ARM64 | Little/big endian | Implemented. All 1,265 assignable IDs have exact witnesses. [Selectors, aliases and held-out comparisons](arm64-stable.md) |
 | 2 | MIPS | 32/64, microMIPS, MIPS2/3, MIPS32R6, little/big endian | Implemented. [Coverage and caveats](mips.md) |
-| 3 | x86 | 16/32/64 | Implemented. All 14,182 instruction opcodes have witnesses. Raw fields unset by the release vary with the reference build. [Field-level results](x86-stable.md) |
+| 3 | x86 | 16/32/64 | Implemented. All 14,182 instruction opcodes and all 1,514 assignable public IDs have witnesses. Raw fields unset by the release vary with the reference build. [Field-level results](x86-stable.md) |
 | 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Implemented. [Reachable instructions and aliases](powerpc.md) |
 | 5 | SPARC | Default, big endian, V9 | Implemented. [Corpus and caveats](sparc.md) |
 | 6 | SystemZ | Default, big endian | Implemented. [Coverage, aliases and timings](systemz.md) |
@@ -33,7 +33,7 @@ The development checkout adds Alpha, HPPA, LoongArch, Xtensa and ARC. It renames
 
 ## C API and options
 
-All 1,352,669 stable public API observations matched across 1,777 accepted architecture and mode combinations. The inventory includes every declared public name, mode and syntax variants, option errors and mixed bulk/iterator Thumb state. [Full public API inventory](stable-public-inventory.md)
+All 1,580,125 stable public API observations matched across 1,777 accepted architecture and mode combinations. The inventory includes every declared public name, mode and syntax variants, option errors and mixed bulk/iterator Thumb state. [Full public API inventory](stable-public-inventory.md)
 
 All 20 public `cs_*` functions are exported. The library implements version, support, open, close, errno, strerror, option, bulk disassembly, reusable iterator slots, allocation and free, name lookups, implicit register/group queries, aggregate register access, and operand count/index. The aggregate `cs_support(CS_ARCH_ALL)` query returns true. MOS65XX exposes its implicit registers in `cs_detail` and returns `CS_ERR_ARCH` for aggregate `cs_regs_access`, as the stable engine does.
 

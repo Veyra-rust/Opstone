@@ -81,6 +81,7 @@ impl Output<'_> {
 struct Printer<'a> {
     ins: &'a Instruction,
     mode: Mode,
+    mode_mask: u32,
     att: bool,
     masm: bool,
     unsigned: bool,
@@ -190,22 +191,24 @@ impl Printer<'_> {
             && self.mode != Mode::X64;
         let has_reg = m.base.is_some() || index.is_some() || empty_sib;
         let absolute = |s: &mut Output<'_>| {
-            let bits = match self.mode {
-                Mode::X16 => 16,
-                Mode::X32 => 32,
-                Mode::X64 => 64,
-            };
             let v = if m.displacement < 0 {
-                masked(m.displacement, bits)
+                match self.mode_mask {
+                    2 => masked(m.displacement, 16),
+                    4 => masked(m.displacement, 32),
+                    8 => m.displacement as u64,
+                    // The release has zero masks at indices 0 and 6. Its
+                    // nine-element table has no value for larger combined modes.
+                    _ => 0,
+                }
             } else {
                 m.displacement as u64
             };
             if self.masm && v == 1 << 63 {
                 s.literal("8000000000000000h");
-            } else if v == 0 && !offset {
+            } else if v == 0 && !offset && !(self.att && m.displacement < 0) {
                 s.literal("0");
             } else {
-                self.number(s, v, "", v > 9, true);
+                self.number(s, v, "", v > 9 || (self.att && m.displacement < 0), true);
             }
         };
         if self.att {
@@ -269,8 +272,24 @@ impl Printer<'_> {
     }
 }
 
-pub(crate) fn instruction(bytes: &[u8], pc: u64, mode: Mode, syntax: usize) -> Option<Instruction> {
-    let mut i = X86::new(mode).decode_capstone5(bytes, pc).ok()?;
+pub(crate) fn decode_mode(mask: u32) -> Mode {
+    if mask & 2 != 0 {
+        Mode::X16
+    } else if mask & 4 != 0 {
+        Mode::X32
+    } else {
+        Mode::X64
+    }
+}
+pub(crate) fn instruction(
+    bytes: &[u8],
+    pc: u64,
+    mode_mask: u32,
+    syntax: usize,
+) -> Option<Instruction> {
+    let mut i = X86::new(decode_mode(mode_mask))
+        .decode_capstone5_mask(bytes, pc, mode_mask)
+        .ok()?;
     // Stable COMISDrm's Intel memory operand has a size of 128 bits.
     if i.raw_opcode() == 713 && syntax != 2 {
         i.operands.get_mut(1)?.width = 128;
@@ -278,17 +297,23 @@ pub(crate) fn instruction(bytes: &[u8], pc: u64, mode: Mode, syntax: usize) -> O
     Some(i)
 }
 
-pub(crate) fn operand_text(i: &Instruction, mode: Mode, syntax: usize, unsigned: bool) -> String {
+pub(crate) fn operand_text(
+    i: &Instruction,
+    mode_mask: u32,
+    syntax: usize,
+    unsigned: bool,
+) -> String {
     let mut text = String::new();
-    Printer::new(i, mode, syntax, unsigned).operands(&mut Output::Text(&mut text));
+    Printer::new(i, mode_mask, syntax, unsigned).operands(&mut Output::Text(&mut text));
     text
 }
 
 impl<'a> Printer<'a> {
-    fn new(ins: &'a Instruction, mode: Mode, syntax: usize, unsigned: bool) -> Self {
+    fn new(ins: &'a Instruction, mode_mask: u32, syntax: usize, unsigned: bool) -> Self {
         Self {
             ins,
-            mode,
+            mode: decode_mode(mode_mask),
+            mode_mask,
             att: syntax == 2,
             masm: syntax == 4,
             unsigned,
@@ -317,14 +342,7 @@ impl<'a> Printer<'a> {
 }
 
 pub(super) fn render(out: &mut Stream, cfg: &crate::Config, r: &Record, bytes: &[u8], pc: u64) {
-    let mode = if cfg.mode & 2 != 0 {
-        Mode::X16
-    } else if cfg.mode & 4 != 0 {
-        Mode::X32
-    } else {
-        Mode::X64
-    };
-    let Some(ins) = instruction(bytes, pc, mode, cfg.syntax) else {
+    let Some(ins) = instruction(bytes, pc, cfg.mode, cfg.syntax) else {
         return;
     };
     let mut name = r.mnemonic.as_str();
@@ -349,5 +367,5 @@ pub(super) fn render(out: &mut Stream, cfg: &crate::Config, r: &Record, bytes: &
     }
     out.literal(name.as_bytes());
     out.literal(b"\t");
-    Printer::new(&ins, mode, cfg.syntax, cfg.unsigned).operands(&mut Output::Hook(out));
+    Printer::new(&ins, cfg.mode, cfg.syntax, cfg.unsigned).operands(&mut Output::Hook(out));
 }

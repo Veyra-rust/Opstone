@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the pinned release's full stable mode, option and public name inventory."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import zip_longest
 import json
 import os
@@ -12,6 +12,13 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/stable-abi"
+
+
+MODE_RECORD_FIELDS = (
+    "accepted", "errno", "consumed", "remaining", "next_address", "id", "size",
+    "address", "mnemonic", "op_str", "bytes", "groups", "implicit_reads",
+    "implicit_writes", "generic_writeback",
+)
 
 
 def modes():
@@ -40,6 +47,8 @@ def main():
     diffs = Counter()
     accepted = []
     arch_counts = {}
+    decode_counts = defaultdict(Counter)
+    decode_fields = Counter()
     with tempfile.TemporaryDirectory() as td, (args.output / "mismatches.jsonl").open(
         "w"
     ) as log:
@@ -70,7 +79,7 @@ def main():
                 )
                 bins.append(exe)
         subprocess.run([bins[1], "invalid-tricore"], check=True)
-        for section in ("defaults", "modes", "options", "names"):
+        for section in ("defaults", "modes", "options", "names", "decode"):
             request = t / "requests"
             request.write_text(
                 "".join(
@@ -96,8 +105,21 @@ def main():
                     kind = tokens[0].decode()
                     key = section + "." + kind
                     totals[key] += 1
+                    if kind == "mode-record":
+                        arch = tokens[1].decode()
+                        decode_counts[arch]["requests"] += 1
+                        decode_counts[arch]["reference_accepted"] += ref.startswith(b"1|")
+                        decode_counts[arch]["rust_accepted"] += got.startswith(b"1|")
                     if ref != got:
                         diffs[key] += 1
+                        record_fields = {}
+                        if kind == "mode-record":
+                            changed = [
+                                field for field, x, y in zip(MODE_RECORD_FIELDS, ref.split(b"|"), got.split(b"|"))
+                                if x != y
+                            ]
+                            decode_fields.update(changed)
+                            record_fields["fields"] = changed
                         if diffs[key] <= 30:
                             print(
                                 json.dumps(
@@ -105,6 +127,7 @@ def main():
                                         key=k.decode(),
                                         reference=ref.decode(),
                                         rust=got.decode(),
+                                        **record_fields,
                                     )
                                 ),
                                 file=log,
@@ -118,7 +141,10 @@ def main():
                         raise RuntimeError(f"{section}: probe failed")
     if len(accepted) != 1777 or totals["names.name"] != 898825:
         raise RuntimeError("incomplete architecture, mode or name inventory")
-    summary = dict(observations=totals, differences=diffs, accepted_modes=arch_counts)
+    if totals["decode.mode-record"] != 128 * len(accepted):
+        raise RuntimeError("incomplete decoding of accepted modes")
+    summary = dict(observations=totals, differences=diffs, accepted_modes=arch_counts,
+                   decode_by_architecture=decode_counts, decode_field_differences=decode_fields)
     text = json.dumps(summary, indent=2)
     (args.output / "summary.json").write_text(text + "\n")
     print(text)

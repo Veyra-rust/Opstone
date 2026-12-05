@@ -12,9 +12,11 @@ import subprocess
 import sys
 from stream_corpus import ROOT, WORK
 from x86_release_witnesses import witnesses
+from x86_public_ids import PublicIds
 
 FIELDS = "id size pc bytes mnemonic op_str prefix opcode rex addr_size modrm sib disp sib_index sib_scale sib_base xop_cc sse_cc avx_cc avx_sae avx_rm eflags modrm_offset disp_offset disp_size imm_offset imm_size implicit_reads implicit_writes groups writeback access_status reads writes op_count operands".split()
 OP_FIELDS = "type value size access bcast zero".split()
+MODE_LABELS = (16, 32, 64, 0, 6, 10, 12, 14)
 PCS = (0, 0x1000, 0x1FFFE, 0xFFFFFFFFFFFFFFF8)
 
 
@@ -36,11 +38,43 @@ def build(src, exe, archive, internal=False):
     )
 
 
-def cases(args, exe):
+def cases(args, exe, public):
     if not args.random_only:
-        for (mode, uid), (data, modrm, disp, imm, sib) in sorted(
-            witnesses(args.output, exe).items()
-        ):
+        by_key = witnesses(args.output, exe)
+        yield from public.controls(by_key)
+        for mask, effective in ((0, 64), (6, 16), (10, 16), (12, 32), (14, 16)):
+            for (width, uid), (data, _, disp, _, _) in sorted(by_key.items()):
+                if width != effective:
+                    continue
+                # Large combined masks can overrun C's nine-element arch_masks
+                # for negative absolute offsets. Use zero address offsets here.
+                if disp and mask > 8:
+                    data = data[:disp] + bytes(len(data) - disp)
+                for syntax in range(3):
+                    yield "mode_mask", mask, syntax, (uid + syntax) & 3, PCS[
+                        uid % 4
+                    ], data, uid
+            for b in (
+                "6c",
+                "6d",
+                "4875a2",
+                "477bafe3",
+                "f3a4",
+                "f2a6",
+                "0f31",
+                "c3",
+                "e0ef",
+                "e1ef",
+                "e2ef",
+                "e8feffffff",
+                "dbe0",
+            ):
+                for syntax in range(3):
+                    for flags in range(8):
+                        yield "mode_mask", mask, syntax, flags, PCS[3], bytes.fromhex(
+                            b
+                        ), 0
+        for (mode, uid), (data, modrm, disp, imm, sib) in sorted(by_key.items()):
             for s in range(3):
                 for unsigned in (0, 2):
                     yield "positive", mode, s, unsigned | ((s + uid) % 2), PCS[
@@ -186,12 +220,13 @@ def main(args):
     witness = out / "witness"
     if not args.random_only:
         build("x86_witness.c", witness, args.reference, True)
-    rows = list(cases(args, witness))
+    public = None if args.random_only else PublicIds()
+    rows = list(cases(args, witness, public))
     inp = out / "queries.bin"
     with inp.open("wb") as f:
         for _, bits, s, fl, pc, b, _ in rows:
             f.write(
-                struct.pack("<4BQ16s", (16, 32, 64).index(bits), s, fl, len(b), pc, b)
+                struct.pack("<4BQ16s", MODE_LABELS.index(bits), s, fl, len(b), pc, b)
             )
     paths = []
     for name, lib in [("reference", args.reference), ("rust", args.rust)]:
@@ -205,6 +240,7 @@ def main(args):
     fields = Counter()
     families = Counter()
     public_ids = set()
+    id_witnesses = {}
     with paths[0].open() as ref, paths[1].open() as got, (
         out / "mismatches.jsonl"
     ).open("w") as log:
@@ -216,14 +252,38 @@ def main(args):
             ba, bb = b.rstrip("\n").rsplit("#", 1)
             c["accepted"] += bool(aa)
             c["rust_accepted"] += bool(ba)
+            pub = int(aa.split("|", 1)[0]) if aa else 0
             if aa:
-                public_ids.add(int(aa.split("|", 1)[0]))
-            if a == b:
+                public_ids.add(pub)
+            control = k in ("id_control", "predicate_id", "rename", "predicate_rename")
+            id_mismatch = control and pub != uid
+            expected_name = "lock" if k == "rename" else None
+            if k == "predicate_rename":
+                expected_name = {
+                    (16, 0): "prefixeqb",
+                    (16, 3): "vpcmpb",
+                    (16, 6): "prefixnleb",
+                    (32, 0): "vpcmpeqb",
+                    (32, 3): "byte",
+                    (32, 6): "vpcmpnleb",
+                }[fl & 48, buf[-1]]
+            name_mismatch = expected_name is not None and aa.split("|")[4:5] != [
+                expected_name
+            ]
+            if a == b and not (id_mismatch or name_mismatch):
+                if pub and pub not in id_witnesses and not fl & 4:
+                    id_witnesses[pub] = dict(
+                        mode=m, syntax=s, options=fl, address=pc, bytes=buf.hex()
+                    )
                 c["exact"] += 1
                 continue
             want = aa.split("|") if aa else []
             have = ba.split("|") if ba else []
             mismatch = diff(want, have)
+            if id_mismatch:
+                mismatch.append("expected_public_id")
+            if name_mismatch:
+                mismatch.append("expected_mnemonic")
             if ab != bb:
                 mismatch.append("boundary")
             fields.update(mismatch)
@@ -237,7 +297,9 @@ def main(args):
                         opts=fl,
                         pc=pc,
                         bytes=buf.hex(),
-                        uid=uid,
+                        uid=None if control else uid,
+                        expected_public_id=uid if control else None,
+                        expected_mnemonic=expected_name,
                         fields=mismatch,
                         ref=want,
                         got=have,
@@ -259,7 +321,8 @@ def main(args):
     )
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     print(dict(groups), dict(fields), families.most_common(12))
-    return all(c["cases"] == c["exact"] for c in groups.values())
+    covered = public is None or public.inventory(out, public_ids, id_witnesses)
+    return covered and all(c["cases"] == c["exact"] for c in groups.values())
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Construct positive mode/opcode witnesses using the 5.0.9 decision tables and decoder."""
 
-from collections import Counter
+from collections import Counter, defaultdict
+from functools import cache
 import json
 import re
 import struct
@@ -14,6 +15,7 @@ from check_x86_coverage import prefixes
 from gen_x86_lookup import MAPS, array
 
 
+@cache
 def fields(kind):
     if kind == "ONEENTRY":
         return [(0, 0xC1), (0, 0x44)]
@@ -55,6 +57,35 @@ def generate():
         indexes.append(
             [int(v) for v in array(maps, "index_" + table).split(",") if v.strip()]
         )
+    # Prove that each prefix pseudo-ID has exactly its one-byte spelling,
+    # across every generated context, including pages omitted by the sampler.
+    prefix_bytes = {
+        "DATA16_PREFIX": 0x66,
+        "LOCK_PREFIX": 0xF0,
+        "REPNE_PREFIX": 0xF2,
+        "REP_PREFIX": 0xF3,
+        "REX64_PREFIX": 0x48,
+    }
+    prefix_codes = {
+        int(n): prefix_bytes[name]
+        for name, n in re.findall(
+            r"^\s*X86_(\w+)\s*=\s*(\d+),",
+            (up / "X86GenInstrInfo.inc").read_text(),
+            re.M,
+        )
+        if name in prefix_bytes
+    }
+    locations = defaultdict(set)
+    for mp, entries in enumerate(tables):
+        for i, (kind, start) in enumerate(entries):
+            for d, _ in fields(kind):
+                uid = uids[start + d] if start else 0
+                if uid in prefix_codes:
+                    locations[uid].add((mp, i % 256))
+    if len(prefix_codes) != 5 or locations != {
+        uid: {(0, byte)} for uid, byte in prefix_codes.items()
+    }:
+        raise ValueError(f"prefix pseudo-opcode locations changed: {locations}")
     seen = set()
     by_uid = Counter()
     sample = set()
@@ -123,7 +154,13 @@ def witnesses(output, exe):
         positive_by_mode=dict(Counter(m for m, uid in by_key)),
     )
     (output / "witnesses.json").write_text(json.dumps(report, indent=2) + "\n")
-    prefix_only = {"DATA16_PREFIX", "LOCK_PREFIX", "REPNE_PREFIX", "REP_PREFIX", "REX64_PREFIX"}
+    prefix_only = {
+        "DATA16_PREFIX",
+        "LOCK_PREFIX",
+        "REPNE_PREFIX",
+        "REP_PREFIX",
+        "REX64_PREFIX",
+    }
     if set(report["unreached_names"]) != prefix_only or report["outside_leaf_ids"]:
         raise ValueError(f"unexpected 5.0.9 opcode coverage: {report}")
     if report["positive_by_mode"] != {16: 8693, 32: 9215, 64: 14037}:
