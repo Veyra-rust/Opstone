@@ -31,7 +31,7 @@ subprocess.run([
     "cmake", "-G", "Ninja", "-S", reference, "-B", build,
     "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=ON", "-DBUILD_STATIC_LIBS=OFF",
     "-DCAPSTONE_ARCHITECTURE_DEFAULT=OFF",
-    *["-DCAPSTONE_" + name + "_SUPPORT=ON" for name in ("ARM","ARM64","X86","EVM")],
+    *["-DCAPSTONE_" + name + "_SUPPORT=ON" for name in ("ARM","ARM64","X86","EVM","WASM")],
     "-DCAPSTONE_BUILD_CSTOOL=OFF", "-DCAPSTONE_BUILD_TESTS=OFF", *flags,
 ], check=True)
 subprocess.run(["cmake", "--build", build, "--target", "capstone_shared", "--parallel", "3"], check=True)
@@ -60,6 +60,7 @@ cases = [
     (reference / "tests/test_customized_mnem.c", []),
     (ROOT / "capstone-ffi/tests/public.c", []),
     (ROOT / "capstone-ffi/tests/allocator.c", []),
+    (ROOT / "capstone-ffi/tests/format_clients.c", []),
 ]
 results = {}
 for source, archs in cases:

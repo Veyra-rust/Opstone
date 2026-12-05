@@ -9,7 +9,16 @@ use opstone::{
 pub(super) fn decode(bytes: &[u8], address: u64) -> Option<Record> {
     let i = Wasm.decode_one(bytes, address).ok()?;
     let mut args = String::new();
-    i.write_operands(&mut args).ok()?;
+    if let [opstone::wasm::Operand {
+        value: OperandValue::VarUint64(n),
+        ..
+    }] = i.operands.as_slice()
+    {
+        // The reference uses %lx here. Public detail retains the full 64-bit value.
+        args = format!("0x{:x}", *n as std::ffi::c_ulong);
+    } else {
+        i.write_operands(&mut args).ok()?;
+    }
     let mut record = Record::new(u32::from(i.id.0), i.size(), i.mnemonic(), args);
     record.group(i.group as u8);
     let mut detail = cs_wasm {

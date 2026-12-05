@@ -16,9 +16,10 @@ type Alloc = unsafe extern "C" fn(usize) -> *mut c_void;
 type Calloc = unsafe extern "C" fn(usize, usize) -> *mut c_void;
 type Realloc = unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void;
 type Free = unsafe extern "C" fn(*mut c_void);
-type Vsnprintf = unsafe extern "C" fn(*mut c_char, usize, *const c_char, VaList<'_>) -> c_int;
+pub(super) type Vsnprintf =
+    unsafe extern "C" fn(*mut c_char, usize, *const c_char, VaList<'_>) -> c_int;
 
-unsafe extern "C" fn call_format(
+pub(super) unsafe extern "C" fn call_format(
     callback: Vsnprintf,
     dst: *mut c_char,
     size: usize,
@@ -54,6 +55,9 @@ enum Request {
 #[derive(Clone, Copy)]
 pub(super) struct Heap(Option<Hooks>);
 impl Heap {
+    pub(super) fn formatter(self) -> Option<Vsnprintf> {
+        self.0.and_then(|h| h.vsnprintf)
+    }
     pub(super) fn format_skipdata(self, output: &mut [c_char], bytes: &[u8]) {
         let callback = self.0.and_then(|hooks| hooks.vsnprintf);
         let mut pos = 0;

@@ -3,6 +3,7 @@
 #![allow(clippy::missing_safety_doc)]
 mod access;
 mod allocation;
+mod callback_print;
 #[allow(dead_code, non_camel_case_types, non_upper_case_globals)]
 mod bindings;
 mod bpf;
@@ -289,11 +290,17 @@ fn next(
     slot.address = pc;
     let (n, extra, skipped) = if let Some(rec) = rec {
         slot.id = rec.id;
-        ctext(
-            &mut slot.mnemonic,
-            cfg.mnemonic.get(&rec.id).unwrap_or(&rec.mnemonic),
-        );
-        ctext(&mut slot.op_str, &rec.args);
+        if !heap
+            .formatter()
+            .is_some_and(|cb| callback_print::render(cb, cfg.arch, &rec, remaining, &mut slot))
+        {
+            ctext(&mut slot.mnemonic, &rec.mnemonic);
+            ctext(&mut slot.op_str, &rec.args);
+        }
+        if let Some(name) = cfg.mnemonic.get(&rec.id) {
+            slot.mnemonic.fill(0);
+            ctext(&mut slot.mnemonic, name);
+        }
         let extra = cfg.detail.then(|| Box::new(rec.detail));
         (rec.size, extra, false)
     } else {

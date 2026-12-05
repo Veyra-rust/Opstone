@@ -17,7 +17,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 6 | SystemZ | Default, big endian | Missing |
 | 7 | XCore | Default, big endian | Implemented |
 | 8 | M68K | 68000/010/020/030/040/060, big endian | Missing |
-| 9 | TMS320C64x | Little/big endian | Missing |
+| 9 | TMS320C64x | Little/big endian | Implemented. [Corpus and detail settings](tms320c64x.md) |
 | 10 | M680X | 6301, 6309, 6800/01/05/08/09, 6811, CPU12, HCS08 | Missing |
 | 11 | EVM | Default | Implemented |
 | 12 | MOS65XX | 6502, 65C02, W65C02, 65816 including long M/X | Implemented |
@@ -40,18 +40,20 @@ All 20 public `cs_*` functions are exported. The library implements version, sup
 | SYNTAX | Default, x86 Intel/AT&T/MASM, MOS65XX default/Motorola. ARM NOREGNAME uses r9 through r12 for the corresponding alias names. |
 | DETAIL | On/off. The Rust crate emits host-C-compatible architecture unions. Field and ordering differences appear in the differential report. |
 | MODE | Reconfiguration on an open supported architecture. Changing the mode resets stream state. |
-| MEM | The registered allocator owns C-visible handles, arrays, iterator slots and detail. Bulk arrays use the reference's 32-record first chunk, grow through the registered realloc and shrink to their final size. Allocation failure releases the entire partial result. The registered vsnprintf receives the stable format and promoted byte for every skip-data fragment. Architecture-specific instruction text still uses Rust rendering. |
+| MEM | The registered allocator owns C-visible handles, arrays, iterator slots and detail. Bulk arrays use the reference's 32-record first chunk, grow through the registered realloc and shrink to their final size. Allocation failure releases the entire partial result. The registered vsnprintf receives the stable format and promoted byte for every skip-data fragment. EVM and WebAssembly also forward their instruction formatter calls, including their native printf formats and buffer lengths. Other architecture printers emit text directly in Rust. |
 | SKIPDATA | Default stepping is one byte for x86, EVM, MOS and WebAssembly, two for Thumb, XCore and compressed RISC-V, four for ARM/ARM64 and base RISC-V, and eight for BPF. |
 | SKIPDATA_SETUP | Custom name, callback and user data. Bulk callbacks receive the entire input and offset. Iterator callbacks receive the remaining input and offset zero. A zero return stops decoding. A request larger than the remaining input stops decoding. Longer valid blocks advance by the full length and publish the first 24 bytes. Decoded EVM PUSH instructions publish the last 24 bytes. |
 | MNEMONIC | Custom per-instruction mnemonic and reset. |
 | UNSIGNED | Unsigned immediate rendering on AArch64, ARM integer immediates and x86. Option combinations remain under differential test. |
 | NO_BRANCH_OFFSET | The tag declares this option and accepts it as a no-op in its ARM dispatch. |
 
-The development API uses bit flags for syntax, aliases, explicit wide immediates, underlying instruction operands, compressed instruction detail and x86 operand order. Its `ONLY_OFFSET_BRANCH` and Xtensa `LITBASE` options also differ. The stable shim has its own `cs_option` dispatcher and stable constants. A separate Capstone 6 C ABI, callbacks for architecture-specific instruction formatting and diet builds remain outstanding. C formatter callbacks in the separate ABI crate use Rust 1.99 or later to forward the target's native `va_list`. Rust owns internal decoder and formatter allocations.
+The development API uses bit flags for syntax, aliases, explicit wide immediates, underlying instruction operands, compressed instruction detail and x86 operand order. Its `ONLY_OFFSET_BRANCH` and Xtensa `LITBASE` options also differ. The stable shim has its own `cs_option` dispatcher and stable constants. A separate Capstone 6 C ABI, formatter callbacks for the remaining architectures and diet builds remain outstanding. C formatter callbacks in the separate ABI crate use Rust 1.99 or later to forward the target's native `va_list`. Rust owns internal decoder and formatter allocations.
 
 ## Host ABI verification
 
 The Win64 MSVC runner and the 32-bit i686 GNU/Linux runner each matched 162 layout checks across 22 public C types. On each host, four unmodified C programs linked once to the 5.0.9 shared library produced identical output when the loader selected Opstone. Two additional C programs checked the public API and allocator. Each CI artifact contains executable and output SHA-256 hashes. [Win64 run](https://github.com/Veyra-rust/Opstone/actions/runs/47480298756/job/145549376423) [i686 Linux run](https://github.com/Veyra-rust/Opstone/actions/runs/47480298756/job/145549376212)
+
+Both host jobs subsequently passed the expanded allocator controls for growth, shrinking, rollback after a failed realloc, and custom skip-data formatting at commit `289a4e8`. [Win64 callback run](https://github.com/Veyra-rust/Opstone/actions/runs/47480786476/job/145550957436) [i686 Linux callback run](https://github.com/Veyra-rust/Opstone/actions/runs/47480786476/job/145550957213)
 
 The same checks run with `python capstone-ffi/tools/host_clients.py --target TARGET --reference CHECKOUT` on either host. Use a checkout at the stable commit, add the target with rustup, and install Ninja and CMake. Linux also needs the 32-bit C toolchain. Windows uses an x64 MSVC developer command prompt.
 
