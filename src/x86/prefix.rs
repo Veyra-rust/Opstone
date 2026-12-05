@@ -50,7 +50,7 @@ pub(super) fn apply(ins: &mut Instruction, e: &Encoding, id: Id) {
     let repeat = match repeat_byte {
         0xf2 if transactional => "xacquire ",
         0xf3 if transactional => "xrelease ",
-        0xf2 if string && !(e.stable && id==Id::MOVSD) => "repne ",
+        0xf2 if string && !(e.stable && id == Id::MOVSD) => "repne ",
         0xf3 if compare => "repe ",
         0xf3 if string => "rep ",
         0xf3 if id == Id::RET => "repz ",

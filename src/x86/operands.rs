@@ -258,7 +258,12 @@ fn memory(
     }
     if displacement > 0 {
         r.encoding.disp_offset = r.pos as u8;
-        r.encoding.disp_size = if e.stable && mode==Mode::X64 && displacement==4 && e.op_bits==16 {2} else {displacement as u8};
+        r.encoding.disp_size =
+            if e.stable && mode == Mode::X64 && displacement == 4 && e.op_bits == 16 {
+                2
+            } else {
+                displacement as u8
+            };
         let value = signed(r.take(displacement)?, displacement);
         mem.displacement = if displacement == 1 {
             value

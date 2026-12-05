@@ -165,7 +165,7 @@ impl Prefixes {
         }
     }
 
-    fn read_vector(
+    fn read_vector<const STABLE: bool>(
         &mut self,
         b: u8,
         long: bool,
@@ -226,7 +226,7 @@ impl Prefixes {
             if p1 & 4 != 0 {
                 attrs |= VEX_L;
             }
-            self.op_size |= p1 & 3 == 1;
+            self.op_size |= (!STABLE || b != 0xc4) && p1 & 3 == 1;
         }
         if long {
             let r = (!p0 >> 5) & 4;
@@ -328,7 +328,7 @@ fn trailing_opcode(input: &Input<'_>, addr_bits: u16) -> Result<u8, DecodeError>
 }
 
 fn legacy_attrs<const STABLE: bool>(p: &Prefixes, map: u8, op: u8, mode: Mode) -> u16 {
-    if STABLE && p.mandatory != 0 {
+    if STABLE && map != 0 && p.mandatory != 0 {
         return match p.mandatory {
             0xf2 => F2,
             0xf3 => F3,
@@ -391,7 +391,7 @@ pub(super) fn identify<const STABLE: bool>(
         if p.op_size { 0x66 } else { 0 },
         if p.addr_size { 0x67 } else { 0 },
     ];
-    let vector = p.read_vector(first, long, &mut input)?;
+    let vector = p.read_vector::<STABLE>(first, long, &mut input)?;
     let addr_bits = match (mode, p.addr_size) {
         (Mode::X64, false) => 64,
         (Mode::X16, false) | (Mode::X32, true) => 16,
