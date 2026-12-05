@@ -12,7 +12,14 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/stable-abi"
 
 
-def compare(args, architecture, cases, field_names, unassigned=frozenset()):
+def compare(
+    args,
+    architecture,
+    cases,
+    field_names,
+    unassigned=frozenset(),
+    fixture_normalize=None,
+):
     counts = defaultdict(Counter)
     diffs = Counter()
     ids = set()
@@ -76,10 +83,22 @@ def compare(args, architecture, cases, field_names, unassigned=frozenset()):
                     if fixture:
                         fields = recs.split("|")
                         text = " ".join(fields[3:5]).rstrip()
-                        if text != fixture:
-                            raise RuntimeError(
-                                f"{data.hex()} upstream text {text!r} differs from fixture {fixture!r}"
-                            )
+                        if fixture_normalize is None:
+                            if text != fixture:
+                                raise RuntimeError(
+                                    f"{data.hex()} upstream text {text!r} differs from fixture {fixture!r}"
+                                )
+                        else:
+                            rust_fields = right.rsplit("#", 1)[0].split("|")
+                            rust_text = " ".join(rust_fields[3:5]).rstrip()
+                            for label, actual in (
+                                ("reference", text),
+                                ("rust", rust_text),
+                            ):
+                                row[f"fixture_{label}_literal"] += actual == fixture
+                                row[f"fixture_{label}_normalized"] += fixture_normalize(
+                                    actual
+                                ) == fixture_normalize(fixture)
                     if left == right:
                         row["raw_exact"] += 1
                         row["defined_exact"] += 1

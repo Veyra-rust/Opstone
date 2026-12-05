@@ -30,6 +30,9 @@ Illinois/NCSA license.
 The XCore decode and assembly tables, operand conventions and client fixture
 derive from the same release. Its XCore backend credits Nguyen Anh Quynh
 (2013–2015) and the LLVM Project under the University of Illinois/NCSA license.
+The MIPS and microMIPS decision, operand and assembly tables adapt Capstone
+5.0.9 and LLVM under the University of Illinois/NCSA license. Its MIPS
+backend credits Nguyen Anh Quynh (2013–2015) and Dang Hoang Vu (2013).
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

@@ -256,6 +256,17 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         "wasm" => bench(path, rounds, opstone::wasm::Wasm, |i| {
             (usize::from(i.id.0) + i.operands.len(), 0)
         }),
+        "mips32" => bench(
+            path,
+            rounds,
+            opstone::mips::Mips::new(opstone::mips::Mode::MIPS32, Endian::Little),
+            |i| {
+                (
+                    usize::from(i.id.0) + i.operands.len(),
+                    i.implicit_reads().count() + i.implicit_writes().count(),
+                )
+            },
+        ),
         "xcore" => run!(opstone::xcore::XCore),
         "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),
         "evm" => bench(path, rounds, opstone::evm::Evm, |i| {

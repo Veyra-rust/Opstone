@@ -24,7 +24,7 @@ runpy.run_path(sys.argv[1], run_name='__main__')"""
     return subprocess.check_output([sys.executable, "-c", code, str(script)], env=env)
 
 
-for arch in ("mos65xx", "evm", "wasm", "xcore", "bpf", "riscv"):
+for arch in ("mos65xx", "evm", "wasm", "xcore", "mips", "bpf", "riscv"):
     script = BINDINGS / "tests" / f"test_{arch}.py"
     results = []
     for label, directory in (

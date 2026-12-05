@@ -6,14 +6,15 @@
 #include <time.h>
 
 int main(int argc, char **argv) {
-    if (argc != 3) return EXIT_FAILURE;
+    if (argc != 3 && argc != 4) return EXIT_FAILURE;
     unsigned arch = (unsigned)strtoul(argv[1], NULL, 0);
     unsigned rounds = (unsigned)strtoul(argv[2], NULL, 0);
     uint8_t bytes[65536];
     size_t length = fread(bytes, 1, sizeof(bytes), stdin);
     if (!length || fgetc(stdin) != EOF || !rounds) return EXIT_FAILURE;
     csh handle;
-    if (cs_open(arch, 0, &handle) || cs_option(handle, CS_OPT_DETAIL, CS_OPT_ON))
+    cs_mode mode = (argc == 4) ? (cs_mode)strtoul(argv[3], NULL, 0) : 0;
+    if (cs_open(arch, mode, &handle) || cs_option(handle, CS_OPT_DETAIL, CS_OPT_ON))
         return EXIT_FAILURE;
     cs_insn *i = cs_malloc(handle);
     if (!i) return EXIT_FAILURE;

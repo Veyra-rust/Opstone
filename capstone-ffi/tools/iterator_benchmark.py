@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/stable-abi"
 
 
-def measure(mode, arch_id, corpus, count, rounds, samples_per_engine):
+def measure(mode, arch_id, corpus, count, rounds, samples_per_engine, mode_bits=0):
     out = WORK / mode
     out.mkdir(exist_ok=True, parents=True)
     binary = out / "corpus.bin"
@@ -43,7 +43,9 @@ def measure(mode, arch_id, corpus, count, rounds, samples_per_engine):
         )
         samples[engine] = [
             json.loads(
-                subprocess.check_output([exe, str(arch_id), str(rounds)], input=corpus)
+                subprocess.check_output(
+                    [exe, str(arch_id), str(rounds), str(mode_bits)], input=corpus
+                )
             )
             for _ in range(samples_per_engine + 1)
         ][1:]

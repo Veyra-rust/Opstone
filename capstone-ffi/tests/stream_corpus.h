@@ -2,8 +2,10 @@
 // stream_corpus.py.
 static int run_stream_corpus(cs_arch arch, const cs_mode *modes, size_t nmode,
                              void (*record)(csh, const cs_insn *)) {
-  csh handles[8];
-  cs_insn *slots[8];
+  csh handles[32];
+  cs_insn *slots[32];
+  if (nmode > sizeof(handles) / sizeof(handles[0]))
+    return EXIT_FAILURE;
   for (unsigned m = 0; m < nmode; ++m) {
     if (cs_open(arch, modes[m], &handles[m]))
       return EXIT_FAILURE;
@@ -20,7 +22,7 @@ static int run_stream_corpus(cs_arch arch, const cs_mode *modes, size_t nmode,
       return EXIT_FAILURE;
     const uint8_t *data = query + 4, *next = data;
     size_t remaining = length, limit = (flags & 2) ? 0 : 1, count = 0;
-    uint64_t pc = query[3] ? UINT64_MAX - 7 : 0x1000;
+    uint64_t pc = (flags & 8) ? 0 : query[3] ? UINT64_MAX - 7 : 0x1000;
     if (cs_option(handles[m], CS_OPT_SKIPDATA,
                   flags & 4 ? CS_OPT_ON : CS_OPT_OFF))
       return EXIT_FAILURE;

@@ -7,6 +7,7 @@ mod allocation;
 mod bindings;
 mod bpf;
 mod evm;
+mod mips;
 mod mos;
 mod names;
 mod riscv;
@@ -180,6 +181,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
     let mut cfg = lock(&h.config);
     let result = match option {
         1 | 3 if cfg.arch == 13 => OPTION,
+        1 if cfg.arch == 2 => OPTION,
         1 if matches!(cfg.arch, 0 | 1 | 7 | 11 | 14 | 15)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
@@ -193,6 +195,10 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             OK
         }
         3 if cfg.arch == 11 || (cfg.arch == 7 && value & !0x8000_0000 == 0) => OK,
+        3 if cfg.arch == 2 && value & !0x8000_00fc == 0 => {
+            cfg.mode = value as u32 | if value & 64 != 0 { 4 } else { 0 };
+            OK
+        }
         3 if cfg.arch == 15 && value & !7 == 0 => OK,
         3 if value <= u32::MAX as usize && translate::valid_mode(cfg.arch, value as u32) => {
             cfg.mode = if cfg.arch == 12 && value == 0 {
@@ -292,7 +298,7 @@ fn next(
     } else {
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
-            0 | 1 => 4,
+            0..=2 => 4,
             7 => 2,
             14 => 8,
             15 if cfg.mode & 4 != 0 => 2,
@@ -545,6 +551,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
         let len = match arch {
             0 => d.arm.op_count,
             1 => d.arm64.op_count,
+            2 => d.mips.op_count,
             7 => d.xcore.op_count,
             11 => 0,
             14 => d.bpf.op_count,
@@ -557,6 +564,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             let t = match arch {
                 0 => d.arm.operands.get(i).map(|o| o.type_),
                 1 => d.arm64.operands.get(i).map(|o| o.type_),
+                2 => d.mips.operands.get(i).map(|o| o.type_),
                 7 => d.xcore.operands.get(i).map(|o| o.type_),
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
                 14 => d.bpf.operands.get(i).map(|o| o.type_),

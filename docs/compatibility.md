@@ -10,7 +10,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 |---:|---|---|---|
 | 0 | ARM | A32, Thumb/Thumb-2, M-class, v8, little/big endian | Partial |
 | 1 | ARM64 | Little/big endian | Partial |
-| 2 | MIPS | 32/64, microMIPS, MIPS2/3, MIPS32R6, little/big endian | Missing |
+| 2 | MIPS | 32/64, microMIPS, MIPS2/3, MIPS32R6, little/big endian | Implemented. [Coverage and caveats](mips.md) |
 | 3 | x86 | 16/32/64 | Partial |
 | 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Missing |
 | 5 | SPARC | Default, big endian, V9 | Missing |
@@ -99,6 +99,6 @@ The fixture corpus contains positive examples. A structured match requires ident
 
 The host C and Rust probes agree on 162 sizes, alignments and field offsets across 22 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.
 
-29/29 unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The public API controls and the custom allocator controls passed.
+32/32 unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The public API controls and the custom allocator controls passed.
 
-- Exact program/configuration pairs include `mnemonic`, `arm64-basic`, `arm-basic`, `arm64-iter`, `arm-iter`, `arm64-detail`, `arm-detail`, `skipdata`, `x86-basic`, `x86-iter`, `x86-detail`, `evm-basic`, `evm-iter`, `evm-detail`, `mos-basic`, `mos-iter`, `mos-detail`, `wasm-basic`, `wasm-iter`, `wasm-detail`, `bpf-basic`, `bpf-iter`, `bpf-detail`, `xcore-basic`, `xcore-iter`, `xcore-detail`, `riscv-basic`, `riscv-iter`, `riscv-detail`.
+- Exact program/configuration pairs include `mnemonic`, `arm64-basic`, `arm-basic`, `arm64-iter`, `arm-iter`, `arm64-detail`, `arm-detail`, `skipdata`, `x86-basic`, `x86-iter`, `x86-detail`, `evm-basic`, `evm-iter`, `evm-detail`, `mos-basic`, `mos-iter`, `mos-detail`, `wasm-basic`, `wasm-iter`, `wasm-detail`, `bpf-basic`, `bpf-iter`, `bpf-detail`, `xcore-basic`, `xcore-iter`, `xcore-detail`, `riscv-basic`, `riscv-iter`, `riscv-detail`, `mips-basic`, `mips-iter`, `mips-detail`.
