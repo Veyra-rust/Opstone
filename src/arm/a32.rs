@@ -21,6 +21,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
     if let Some(result) = simd_immediate::decode(c, w).or_else(|| vfp::status_transfer(c, w)) {
         return result.map(|i| i.resolve(false));
     }
+    if let Some(i) = scalar_extensions::decode(c, w) {
+        return i.map(|i| i.resolve(false));
+    }
     if let Some(i) = mclass::system_register(c, w) {
         return i.map(|i| i.resolve(false));
     }
@@ -97,7 +100,13 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
         }
         simd::decode(c, w)
             .or_else(|| coprocessor::decode(c, w))
-            .ok_or_else(|| c.unsupported("A32 unconditional extension"))?
+            .ok_or_else(|| {
+                if vector_lists::reserved(c, w) {
+                    c.invalid()
+                } else {
+                    c.unsupported("A32 unconditional extension")
+                }
+            })?
     } else if matches!(w & 0x0fff_fff0, 0x012f_ff10 | 0x012f_ff30) {
         c.exchange(rm, w & 32 != 0)
     } else if w & 0x0fff_ff00 == 0x0320_f000 {
@@ -187,9 +196,22 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
             (true, 3, true) => (Id::LDRSHT, "ldrsht"),
             (false, 2, false) => (Id::LDRD, "ldrd"),
             (false, 3, false) => (Id::STRD, "strd"),
-            _ => return Err(c.unsupported("A32 exclusive transfer")),
+            _ => {
+                let allocated = crate::tablegen::traverse(
+                    include_bytes!("simd/ARM32.bin"),
+                    w,
+                    |p| simd::feature(c, p),
+                    |_, _, _| Some(()),
+                )
+                .is_some();
+                return Err(if allocated {
+                    c.unsupported("A32 exclusive transfer")
+                } else {
+                    c.invalid()
+                });
+            }
         };
-        if (!literal && rs != 0) || (dual && rd % 2 != 0) {
+        if (!literal && rs != 0) || (dual && rd == 15) {
             return Err(c.invalid());
         }
         let load = load || id == Id::LDRD;
@@ -393,6 +415,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
     {
         i
     } else {
+        if vector_lists::reserved(c, w) {
+            return Err(c.invalid());
+        }
         return Err(c.unsupported(if group == 3 {
             "A32 media/DSP"
         } else {

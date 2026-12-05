@@ -8,6 +8,7 @@ enum Family {
     LowImmediate,
     Interleave,
     Carry,
+    LongShift,
     PredicateNot,
     PairToScalar,
     PairToVector,
@@ -164,6 +165,28 @@ pub(super) fn extra(c: Ctx, w: u32, op: u16) -> Option<Result<Instruction, Decod
     let (_, id, name, f) = EXTRA[EXTRA.binary_search_by_key(&op, |s| s.0).ok()?];
     Some(match f {
         Family::PredScalar | Family::PredVector => predicate(c, w, id, name, f),
+        Family::LongShift => {
+            let hi = (w >> 9) & 7;
+            let rm = reg((w >> 12) & 15, RD);
+            let (id, ops) = if hi == 7 {
+                let remapped = if matches!(id, Id::ASRL | Id::SQRSHRL) {
+                    Id::SQRSHR
+                } else {
+                    Id::UQRSHL
+                };
+                (remapped, vec![reg((w >> 16) & 15, RW), rm])
+            } else {
+                let mut ops = vec![reg((w >> 16) & 14, RW), reg(hi * 2 + 1, RW)];
+                if matches!(id, Id::SQRSHRL | Id::UQRSHLL) {
+                    ops.push(imm(if w & 128 != 0 { 48 } else { 64 }));
+                }
+                ops.push(rm);
+                (id, ops)
+            };
+            let mut i = c.instruction(id, id.name().expect("named shift"), ops);
+            i.writeback = true;
+            Ok(i)
+        }
         Family::PairToScalar | Family::PairToVector => {
             let to_vector = f == Family::PairToVector;
             let lane = ((w >> 4) & 1) as u8;

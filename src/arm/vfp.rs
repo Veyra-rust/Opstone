@@ -306,6 +306,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
     if w >> 28 == 15 {
         return None;
     }
+    if let Some(i) = vector_lists::vfp(c, w) {
+        return Some(i);
+    }
     let d = p.register((w >> 12) & 15, (w >> 22) & 1);
     let load = w & (1 << 20) != 0;
     if w & 0x0f20_0000 == 0x0d00_0000 {

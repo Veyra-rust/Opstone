@@ -6,6 +6,7 @@ mod mclass;
 mod media;
 pub use mclass::SystemRegister;
 mod mve;
+mod scalar_extensions;
 mod security;
 mod simd;
 mod simd_immediate;
@@ -13,6 +14,7 @@ mod simd_memory;
 mod system;
 mod thumb;
 mod thumb2;
+mod vector_lists;
 mod vfp;
 use crate::{Access, Backend, DecodeError, Endian, Flow, InstructionSize, StreamState};
 pub use ids::{InstructionId, Register};
@@ -195,6 +197,10 @@ impl Instruction {
         {
             out.write_str(if self.base_bang { "sp!, " } else { "sp, " })?;
         }
+        let braced = matches!(self.id, Id::CLRM | Id::VSCCLRM);
+        if braced {
+            out.write_char('{')?;
+        }
         for (i, op) in self.operands.iter().enumerate() {
             if i != 0 || self.cps_flags.is_some() {
                 out.write_str(", ")?;
@@ -376,6 +382,14 @@ impl Instruction {
                 )?;
             }
         }
+        if braced {
+            out.write_char('}')?;
+        }
+        if scalar_extensions::is_select(self.id) {
+            let flipped = self.operands.len() < 3;
+            let cc = self.condition.expect("conditional select") ^ u8::from(flipped);
+            write!(out, ", {}", CC[cc as usize])?;
+        }
         Ok(())
     }
     fn new(ctx: Ctx, id: Id, name: &str, operands: Vec<Operand>) -> Self {
@@ -442,7 +456,10 @@ impl Instruction {
         if self.id == Id::SVC {
             self.read(R::SP);
         }
-        if !(matches!(self.id, Id::IT | Id::VPT) || self.id == Id::VCMP && self.vector_predicable) {
+        if !(scalar_extensions::is_select(self.id)
+            || matches!(self.id, Id::IT | Id::VPT)
+            || self.id == Id::VCMP && self.vector_predicable)
+        {
             if let Some(c) = self.condition.filter(|c| *c != 14) {
                 let pos = self.mnemonic.find('.').unwrap_or(self.mnemonic.len());
                 self.mnemonic.insert_str(pos, CC[c as usize]);
@@ -915,7 +932,7 @@ fn block(
     wb: bool,
 ) -> Result<Instruction, DecodeError> {
     let stack = matches!(name, "push" | "pop");
-    if mask == 0 || (base == 15 && c.mode != Mode::Arm) {
+    if mask == 0 {
         return Err(c.invalid());
     }
     let mut ops = vec![];

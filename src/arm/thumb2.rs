@@ -55,6 +55,14 @@ pub(super) fn decode(
     if let Some(i) = system::decode(c, (a << 16) | b) {
         return Ok(i.resolve(false));
     }
+    if a == 0xe89f {
+        if let Some(i) = vector_lists::clear_gpr(c, w) {
+            return i.map(|i| i.resolve(false));
+        }
+    }
+    if let Some(i) = scalar_extensions::decode(c, w) {
+        return i.map(|i| i.resolve(false));
+    }
     if let Some(i) = security::decode(c, (a << 16) | b) {
         return Ok(i.resolve(false));
     }
@@ -152,9 +160,6 @@ pub(super) fn decode(
         let immediate = a & 0xf000 == 0xf000;
         let code = (a >> 5) & 15;
         let s = a & 16 != 0;
-        if !immediate && (rm == 15 || (c.mclass && rm == 13 && s && matches!(code, 2 | 4))) {
-            return Err(c.unsupported("T32 M-profile shift"));
-        }
         let mut rhs = if immediate {
             imm(expanded(imm12(a, b)).ok_or_else(|| c.invalid())?)
         } else {
@@ -383,11 +388,7 @@ pub(super) fn decode(
         let load = a & 16 != 0;
         let wb = a & 32 != 0;
         let db = a & 0x100 != 0;
-        if b.count_ones() < 2
-            || b & 0x2000 != 0
-            || (!load && b & 0x8000 != 0)
-            || (load && b & 0xc000 == 0xc000)
-        {
+        if !vector_lists::thumb_multiple(c, w) {
             return Err(c.invalid());
         }
         let stack = rn == 13 && wb && ((!load && db) || (load && !db));
@@ -439,6 +440,11 @@ pub(super) fn decode(
     {
         i
     } else {
+        if vector_lists::reserved(c, w)
+            || w & 0xffe0_0000 == 0xe8c0_0000 && !simd::thumb_allocated(c, w)
+        {
+            return Err(c.invalid());
+        }
         return Err(c.unsupported("T32 extension/data processing"));
     };
     Ok(i.resolve(wide))

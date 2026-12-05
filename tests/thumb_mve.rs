@@ -195,3 +195,18 @@ fn vector_and_scalar_predicate_fields_follow_the_decoded_family() {
     assert_eq!(seq[4].vector_predicate, None);
     assert_eq!(seq[5].vector_predicate, Some(Else));
 }
+
+#[test]
+fn contiguous_soft_failure_can_preserve_a_predicate_slot() {
+    let cpu = thumb(Endian::Little);
+    let mut s = StreamState::default();
+    let prefix = cpu.decode_next(&[0x08, 0xbf], 0xfffe, &mut s).unwrap();
+    assert_eq!(prefix.to_string(), "it eq");
+    let saved = s;
+    s.advance_soft_failed(0x9000, 2);
+    assert_eq!(s, saved);
+    s.advance_soft_failed(0x10000, 2);
+    let next = cpu.decode_next(&[1, 0x20], 0x10002, &mut s).unwrap();
+    assert_eq!(next.condition, Some(0));
+    assert_eq!(s, StreamState::default());
+}

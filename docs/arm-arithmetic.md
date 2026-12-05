@@ -13,6 +13,8 @@ Opstone decoded 3,664 of 3,723 valid A32 legacy fixture records and 5,745 of 5,8
 
 The YAML Thumb suite also supplied one truncated buffer. Both engines rejected it. The compiled and iterator streams matched. The harness compares instruction ID, size, mnemonic and operand text, operand types, values, shifts, lanes, access, register sets, scalar and vector predicates, writeback and flags. It derives flow and direct targets from the reference instruction groups, decoded operands and address. For example, an exchange using PC as the source can resolve a target from the pipelined PC.
 
+The following register-list, synchronization and long-shift pass completes the accepted upstream fixture set. [Current fixture results and independent samples](arm-fixtures.md)
+
 ## Arithmetic, predicates and special registers
 
 - MVE comparisons preserve the condition separately from the vector or scalar source operands. The fixed-point conversion decoder validates the fractional scale, Q-register bank and register alignment before selecting the MVE or Advanced SIMD interpretation of the word.
@@ -39,4 +41,4 @@ python3 tools/modes/exhaustive-thumb16.py
 
 The generator reads Git objects at revision `3fac3cfada378a610c23c39cc027df449c27f5be`. Running `python3 tools/gen_arm_simd.py /Volumes/owc/capstone` twice produced byte-identical output for all the checked-in Arm SIMD/DSP tables. Instruction and system-register identities, feature predicates, operand field descriptions, register ties and aliases come from those inputs. The Rust runtime uses its own table interpreter and operand lowering. [Attribution](../NOTICE)
 
-Residual fixture gaps include Advanced SIMD table lookups, vector stack save/restore, widening NEON shifts, A32 swap and acquire/release/exclusive memory operations. Thumb also has gaps for security-context register clear, conditional-select aliases and M-profile long scalar shifts. The fixture table measures the named inputs. In the separate 4,096-word sample per mode, Opstone decoded 3,385 of 3,558 accepted A32 words and 3,857 of 3,878 accepted Thumb words. Its conservative fallback classifies some rejected words as unsupported. [General comparison method](multimode-results.md)
+At the arithmetic checkpoint, residual fixture gaps included Advanced SIMD table lookups, vector stack save/restore, widening NEON shifts, A32 swap and acquire/release/exclusive memory operations. Thumb also had gaps for security-context register clear, conditional-select aliases and M-profile long scalar shifts. The fixture table measures the named inputs. In the separate 4,096-word sample per mode, Opstone decoded 3,385 of 3,558 accepted A32 words and 3,857 of 3,878 accepted Thumb words. Its conservative fallback classifies some rejected words as unsupported. [General comparison method](multimode-results.md)

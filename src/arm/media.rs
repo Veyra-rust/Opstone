@@ -1,4 +1,4 @@
-//! Bit manipulation, scalar multiply/divide and exclusive word transfers.
+//! Bit manipulation, scalar multiply/divide and saturation.
 use super::*;
 
 fn named(c: Ctx, id: Id, operands: Vec<Operand>) -> Instruction {
@@ -98,20 +98,6 @@ pub(super) fn a32(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
             Id::MLS,
             vec![reg(rn, WR), reg(rm, RD), reg(rs, RD), reg(rd, RD)],
         ),
-        _ if w & 0x0ff0_0fff == 0x0190_0f9f => xfer(
-            c,
-            Id::LDREX,
-            "ldrex",
-            rd,
-            memory(rn, None, 0, false, RD),
-            true,
-            false,
-        ),
-        _ if w & 0x0ff0_0ff0 == 0x0180_0f90 => named(
-            c,
-            Id::STREX,
-            vec![reg(rd, WR), reg(rm, RD), memory(rn, None, 0, false, RW)],
-        ),
         _ => return None,
     };
     Some(Ok(i))
@@ -190,24 +176,6 @@ pub(super) fn thumb(c: Ctx, a: u32, b: u32) -> Option<Result<Instruction, Decode
             i.writeback = acc;
             i
         }
-        0xe850 if rd == 15 => xfer(
-            c,
-            Id::LDREX,
-            "ldrex",
-            rt,
-            memory(rn, None, ((b & 255) * 4) as i32, false, RD),
-            true,
-            false,
-        ),
-        0xe840 => named(
-            c,
-            Id::STREX,
-            vec![
-                reg(rd, WR),
-                reg(rt, RD),
-                memory(rn, None, ((b & 255) * 4) as i32, false, WR),
-            ],
-        ),
         _ => return None,
     };
     Some(Ok(i))

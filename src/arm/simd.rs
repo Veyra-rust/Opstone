@@ -17,6 +17,8 @@ enum Kind {
     ScaleMve,
     ScaleNeon,
     PowerTwo,
+    ElementWidth,
+    LongShift,
 }
 
 struct Spec {
@@ -35,6 +37,9 @@ const V8: &[u8] = include_bytes!("simd/v8NEON32.bin");
 const CRYPTO: &[u8] = include_bytes!("simd/v8Crypto32.bin");
 
 pub(super) fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
+    if w & 0xffb0_0c10 == 0xf3b0_0800 {
+        return vector_lists::table_lookup(c, w, opcode);
+    }
     let key = (opcode, recipe as u16);
     let row = tables::ROWS
         .binary_search_by_key(&key, |r| (r.0, r.1))
@@ -64,6 +69,8 @@ pub(super) fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instr
             }
             Kind::OddGpr if n <= 10 => OperandValue::Register(gpr(n + 1)),
             Kind::OddGpr => return None,
+            Kind::LongShift => OperandValue::Immediate(if n == 0 { 32 } else { n.into() }),
+            Kind::ElementWidth => OperandValue::Immediate(8 << n),
             Kind::PowerTwo => OperandValue::Immediate(1 << n),
             Kind::ScaleMve => OperandValue::Immediate(i64::from(64 - n)),
             Kind::ScaleNeon if n >= 32 => OperandValue::Immediate(i64::from(64 - n)),

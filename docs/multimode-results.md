@@ -83,7 +83,9 @@ A full list of unimplemented mnemonics and their overlapping Capstone feature gr
 
 The subsequent scalar-field sweep matched all 7,904 records for register-controlled shifts, status transfers, exception transfers, register-list carets and indexed vector multiply. [Scalar checks and register-access conventions](arm-scalar.md)
 
-Residual ARM differences include some MVE comparisons, conversions, reductions and complex vector rotation operands. The subsequent Thumb check matched all 1,536 upstream records for the selected loop, predicate and transfer families. [Thumb coverage and commands](thumb-mve.md)
+The subsequent Thumb check matched all 1,536 upstream records for the selected loop, predicate and transfer families. A further pass covers MVE comparisons, fixed-point conversions, reductions, widening shifts, rotations and lane transfers, A32 and Thumb DSP, and M-profile status registers. It matched 13,648 independently constructed arithmetic and register cases. [Thumb transfer and loop coverage](thumb-mve.md) · [Arithmetic results, remaining gaps and commands](arm-arithmetic.md)
+
+The subsequent register-list and scalar extension pass decodes every valid A32 and Thumb fixture in both upstream suites. Six A32 direct BLX cases retain the documented SP/LR register-access difference. [Current fixture results and residual sampled gaps](arm-fixtures.md)
 
 ## Release throughput
 
