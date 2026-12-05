@@ -1,0 +1,587 @@
+diff --git a/.github/workflows/check.yml b/.github/workflows/check.yml
+index 57110241c6cac35b9ad012fe13c3b04241fc222b..36afc74c0639e09f50cff2d55062815f0b067632 100644
+--- a/.github/workflows/check.yml
++++ b/.github/workflows/check.yml
+@@ -27,9 +27,6 @@ jobs:
+           fi
+       - run: rustup toolchain install stable --component clippy,rustfmt --profile minimal
+       - run: rustup override set stable
+-      - name: Test Opstone without native Capstone
+-        run: cargo test --no-default-features --locked
+-      - run: python ci/capstone.py
+       - run: cargo fmt --all -- --check
+       - run: cargo clippy --locked --all-targets -- -D warnings
+       - run: cargo test --locked
+diff --git a/Cargo.lock b/Cargo.lock
+index 64baeaf8e91067845bf09477983ebf8cdba88665..26444fa97a088427753e3d1cb9f65915d7f764d8 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -448,7 +448,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+ [[package]]
+ name = "opstone"
+ version = "0.1.0"
+-source = "git+https://github.com/speedyfriend433/Opstone.git?rev=06ea3a14d01f4258398bde6412cc8be6e5085265#06ea3a14d01f4258398bde6412cc8be6e5085265"
++source = "git+https://github.com/Veyra-rust/Opstone.git?rev=c9a7507754681b9ecfea0cf63585596555b61788#c9a7507754681b9ecfea0cf63585596555b61788"
+
+ [[package]]
+ name = "pdb2"
+diff --git a/Cargo.toml b/Cargo.toml
+index 962596382be612e5e030d20066bdbd7931f4497a..843e845e5d4c1234a1a6bd43c3994ae47fb8d643 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -12,7 +12,7 @@ name = "vra"
+ path = "src/main.rs"
+
+ [features]
+-default = ["legacy-capstone"]
++default = []
+ legacy-capstone = ["dep:cc", "dep:pkg-config"]
+
+ [dependencies]
+@@ -31,7 +31,7 @@ sha2 = { version = "0.11", default-features = false }
+ gimli = { version = "0.34", default-features = false, features = ["read", "endian-reader", "std"] }
+ ruzstd = "0.9"
+ addr2line = { version = "0.27", default-features = false }
+-opstone = { git = "https://github.com/speedyfriend433/Opstone.git", rev = "06ea3a14d01f4258398bde6412cc8be6e5085265", version = "0.1.0" }
++opstone = { git = "https://github.com/Veyra-rust/Opstone.git", rev = "c9a7507754681b9ecfea0cf63585596555b61788", version = "0.1.0" }
+
+ [profile.release]
+ lto = "thin"
+@@ -45,11 +45,9 @@ tempfile = "3"
+
+ [[test]]
+ name = "pipeline"
+-required-features = ["legacy-capstone"]
+
+ [[bench]]
+ name = "stages"
+-required-features = ["legacy-capstone"]
+ harness = false
+
+ [build-dependencies]
+diff --git a/PROGRESS.md b/PROGRESS.md
+index e104b490906b855256f8aad1488aa4faae48de84..b899a6e1d4d4b7757e672411206d56162aa188f2 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -18,7 +18,7 @@ Veyra can take a compiled function from a file on disk to assembly, a control-fl
+ | Area | Available today |
+ | --- | --- |
+ | Binary inspection | Opens ELF, PE/COFF, thin and universal Mach-O, and explicit raw images. Reports headers, sections, address mappings, symbols, imports, exports, libraries, relocations and strings. Mach-O inspection includes load commands, selected chained fixups, ARM64e pointer authentication fields and selected Objective-C and Swift records. |
+-| Disassembly and navigation | On main, Opstone decodes ARM64 and ARM64e. The default build uses Capstone 5 for x86, x86-64, ARM32 and Thumb. The published v0.2.0 archives use Capstone 5 for all six modes. Supports recursive and linear traversal. Scripts can pass `--start-address` and `--stop-address`, request JSON, and resume from `next_address`. The stop address is exclusive. Version 0.2.0 follows ARM ELF code/data mappings, recovers predicates for interior Thumb IT-range starts, and tracks direct BLX calls across instruction sets. |
++| Disassembly and navigation | The default build routes ARM64, ARM64e, x86, x86-64, ARM32 and Thumb through Opstone. The optional legacy-capstone feature selects the Capstone 5 bridge for the latter four modes. The published v0.2.0 archives use Capstone 5 for all six modes. Supports recursive and linear traversal. Scripts can pass `--start-address` and `--stop-address`, request JSON, and resume from `next_address`. The stop address is exclusive. Version 0.2.0 follows ARM ELF code/data mappings, recovers predicates for interior Thumb IT-range starts, and tracks direct BLX calls across instruction sets. |
+ | Function and graph analysis | Uses entries, symbols, unwind records and direct calls as evidence. Builds basic blocks, control-flow and call graphs, cross-references, dominators, post-dominators and natural loops. Recovers selected guarded x86 and AArch64 jump tables and labels direct tail-call candidates. Unknown destinations remain visible. Version 0.2.0 also detects irreducible cycle cores, records their incoming entries and preserves those labels in pseudocode. |
+ | IR and decompilation | Builds typed register and memory SSA with phi nodes. Propagates constants and copies, folds expressions and removes dead definitions. Lifts common scalar instructions, x86 partial-register operations and comparison flags, and selected x86/AArch64 floating-point and packed arithmetic. Renders common conditionals, simple loops, stack slots and supported switches. Version 0.2.0 lifts guarded AArch32 register and memory operations and preserves the skipped state for conditional calls. AArch64 integer and FP/SIMD loads and stores support extended register indexes, signed offsets, pre/post-index writeback and register pairs. Literal reads and discarded loads retain the memory effect. Unsupported operations retain their assembly as `opaque`. |
+ | Types and source information | Reads linked DWARF, including zlib and Zstandard sections. Can show source lines, aggregate members and offsets, enums, arrays, qualifiers, and recorded function parameters and variadic declarations. Version 0.2.0 matches ELF DWARF 4/5 compilation units in individual `.dwo` files and multi-unit `.dwp` packages to the linked image. It also reads matching native Windows PDB files for C13 source lines, private procedure names, common CodeView types and variadic signatures. The `signature` command shows recorded declarations beside register-use and incoming stack-read evidence. Stack offsets link to the instructions that read them. |
+diff --git a/README.md b/README.md
+index 0799cfe8e2f258854a81c0ae2bcc4d3364f574a7..ec5effc18eb15690ede7daaa1de7ea28d3f2a64f 100644
+--- a/README.md
++++ b/README.md
+@@ -1,24 +1,18 @@
+ # Veyra
+
+-Veyra is a Rust library and a terminal application named `vra` for static binary comprehension. Open a native executable, find a function, inspect its control flow and render source-mapped C-like pseudocode. The loader, graph analysis, SSA construction, optimization and renderer run in the process. Veyra decodes ARM64 and ARM64e with Opstone, a Rust library. The default build also supports x86, x86-64, ARM32 and Thumb through Capstone 5. [Opstone source](https://github.com/speedyfriend433/Opstone)
++Veyra is a Rust library and a terminal application named `vra` for static binary comprehension. Open a native executable, find a function, inspect its control flow and render source-mapped C-like pseudocode. The loader, graph analysis, SSA construction, optimization and renderer run in the process. Veyra uses Opstone for ARM64, ARM64e, x86, x86-64, ARM32 and Thumb in its default build. [Opstone implementation and verified coverage](https://github.com/Veyra-rust/Opstone)
+
+ ## Install
+
+-For a source installation on Unix, use Rust 1.88 or newer, Cargo, a C compiler, pkg-config, Capstone 5 development headers and SQLite 3 development headers. The default build needs the x86 and ARM backends in Capstone. Cargo fetches Opstone at the revision pinned in the manifest. Check the library selected by pkg-config before building.
++For a source installation on Unix, use Rust 1.88 or newer, Cargo, a C compiler and SQLite 3 development headers. Cargo fetches the Opstone revision pinned in the manifest.
+
+ ```sh
+-pkg-config --modversion capstone sqlite3
+ cargo install --locked --path .
+-vra --version
+ ```
+
+-Cargo installs the executable into its configured binary directory, normally `~/.cargo/bin`. For a local build, run `cargo build --release --locked` and use `./target/release/vra`. On macOS, Homebrew supplies the native packages. On Linux, distributions with Capstone 4 or 6 can build the pinned 5.0.9 release using the commands in CI. [Pinned dependency build](.github/workflows/check.yml)
++On Windows, use the MSVC Rust toolchain and Visual Studio C++ Build Tools. The Windows build bundles SQLite. The same Cargo command installs the default six-mode executable.
+
+-For an ARM64 and ARM64e analysis build, use `cargo install --locked --no-default-features --path .`. This build uses Opstone as its sole decoder and requires only SQLite as a native dependency. The host CPU can be any architecture supported by Rust. Format inspection works across architectures in both builds.
+-
+-Release archives contain the native executable, documentation, license notices and a separate SHA-256 checksum. Extract the archive for your operating system and architecture, place `vra` or `vra.exe` on PATH, and run `vra --version`. [GitHub releases](https://github.com/speedyfriend433/Veyra/releases)
+-
+-For a Windows x64 source build, use the MSVC Rust toolchain and Visual Studio C++ Build Tools. Set `VEYRA_CAPSTONE_ROOT` to a Capstone 5 static installation containing `include/capstone/capstone.h` and `lib/capstone.lib`, then run `cargo install --locked --path .`. For the Opstone-only build, use the same `--no-default-features` install command as on Unix. The Windows build bundles SQLite. CI builds Capstone from its pinned, checksum-verified source on all three hosts.
++An opt-in `legacy-capstone` feature selects the older Capstone 5 bridge for x86, x86-64, ARM32 and Thumb. To use that feature on Unix, install Capstone 5 with pkg-config. On Windows, point `VEYRA_CAPSTONE_ROOT` at the static Capstone installation. Use `cargo install --locked --path . --features legacy-capstone` to build that configuration.
+
+ ## First session
+
+diff --git a/THIRD_PARTY.md b/THIRD_PARTY.md
+index c12680d032ecb3e95b8c8880b17ee7450df7ec2b..019f00451fbc688bc023e468dc252775142b4e41 100644
+--- a/THIRD_PARTY.md
++++ b/THIRD_PARTY.md
+@@ -1,8 +1,8 @@
+ # Third-party attribution
+
+-Veyra uses Opstone for ARM64 and ARM64e decoding. Cargo pins commit `06ea3a1`. Release archives include Opstone’s BSD license, its notice, and the complete Capstone and LLVM notices for the derived tables and decoder. [Opstone source and notices](https://github.com/speedyfriend433/Opstone/tree/06ea3a14d01f4258398bde6412cc8be6e5085265)
++The default Veyra build uses Opstone for all six decoder modes. The exact Git revision is in Cargo.lock. Release archives include Opstone’s BSD license, its notice, and the complete Capstone and LLVM notices for the derived tables and decoder. [Opstone source and notices](https://github.com/Veyra-rust/Opstone)
+
+-The default build uses Capstone 5 for x86, x86-64, ARM32 and Thumb. SQLite 3 provides the project store. Capstone includes LLVM-derived decoder tables. The native license notices accompany this tree. [Capstone notice](licenses/Capstone.txt) · [LLVM notice](licenses/Capstone-LLVM.txt) · [SQLite public domain dedication](https://sqlite.org/copyright.html)
++The optional legacy-capstone feature uses Capstone 5 for x86, x86-64, ARM32 and Thumb. SQLite 3 provides the project store. Capstone includes LLVM-derived decoder tables. The native license notices accompany this tree. [Capstone notice](licenses/Capstone.txt) · [LLVM notice](licenses/Capstone-LLVM.txt) · [SQLite public domain dedication](https://sqlite.org/copyright.html)
+
+ Cargo.lock records the following resolved packages, including build tools, tests and target-specific dependencies. License expressions come from the manifests distributed with those packages.
+
+diff --git a/ci/package.py b/ci/package.py
+index 78fdcea9cb927f9048545058a2ce9fe18056b649..a70a9f9d7ec5d6d6e7cf2a7e21d2274af31647fa 100644
+--- a/ci/package.py
++++ b/ci/package.py
+@@ -36,7 +36,7 @@ def main():
+         shutil.copytree(ROOT / "licenses", stage / "licenses")
+         meta = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
+         for pkg in meta["packages"]:
+-            if not pkg["source"]:
++            if pkg["name"] == "veyra" and not pkg["source"]:
+                 continue
+             package_dir = Path(pkg["manifest_path"]).parent
+             license_dir = stage / "licenses" / f"{pkg['name']}-{pkg['version']}"
+diff --git a/src/components.rs b/src/components.rs
+index d20ce537986c42df633f41d12ecee2281570e096..3194e6d30745f813e8afbe721a614bc574f63293 100644
+--- a/src/components.rs
++++ b/src/components.rs
+@@ -31,7 +31,6 @@ impl Default for Components {
+         for arch in ["arm64", "arm64e"] {
+             decoders.insert(arch.into(), decode::builtin);
+         }
+-        #[cfg(feature = "legacy-capstone")]
+         for arch in ["arm32", "thumb", "x86", "x86-64"] {
+             decoders.insert(arch.into(), decode::builtin);
+         }
+diff --git a/src/decode.rs b/src/decode.rs
+index bcfc1e0a359330083f75c214af1c695bcef91a58..b7c5d9bc585ba680e2004771aa7faa78ea963832 100644
+--- a/src/decode.rs
++++ b/src/decode.rs
+@@ -1,5 +1,7 @@
+ #[cfg(feature = "legacy-capstone")]
+ mod legacy;
++#[cfg(not(feature = "legacy-capstone"))]
++mod native_modes;
+ mod opstone;
+ use crate::{Result, image::Image};
+ use serde::{Deserialize, Serialize};
+@@ -148,6 +150,8 @@ pub fn builtin(arch: &str, big: bool) -> Result<Box<dyn Decoder>> {
+         "arm32" | "thumb" | "x86" | "x86-64" => {
+             Ok(Box::new(legacy::LegacyDecoder::new(arch, big)?))
+         }
++        #[cfg(not(feature = "legacy-capstone"))]
++        "arm32" | "thumb" | "x86" | "x86-64" => native_modes::new(arch, big),
+         _ => Err(format!("no built-in decoder for {arch} in this build").into()),
+     }
+ }
+diff --git a/src/decode/native_modes.rs b/src/decode/native_modes.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7adf099f7478c2e3de74e7b751484794024a3ed1
+--- /dev/null
++++ b/src/decode/native_modes.rs
+@@ -0,0 +1,242 @@
++//! Veyra adapters for Opstone's x86 and AArch32 instruction records.
++use super::{Arg, Decoder, Flow, Instruction, Operand};
++use crate::{
++    Result,
++    arm::{Condition, Mode},
++};
++use ::opstone::{Backend, Endian, StreamState, arm, x86};
++
++pub(super) fn new(arch: &str, big: bool) -> Result<Box<dyn Decoder>> {
++    match arch {
++        "arm32" | "thumb" => {
++            let mode = if arch == "arm32" {
++                arm::Mode::Arm
++            } else {
++                arm::Mode::Thumb
++            };
++            let endian = if big { Endian::Big } else { Endian::Little };
++            Ok(Box::new(ArmAdapter {
++                backend: arm::Arm::new(mode, endian),
++                state: StreamState::default(),
++                next: None,
++            }))
++        }
++        "x86" | "x86-64" if !big => Ok(Box::new(X86Adapter(x86::X86::new(if arch == "x86" {
++            x86::Mode::X32
++        } else {
++            x86::Mode::X64
++        })))),
++        _ => Err(
++            format!("unsupported Opstone architecture/endian combination: {arch}, big={big}")
++                .into(),
++        ),
++    }
++}
++fn flow(f: ::opstone::Flow) -> Flow {
++    match f {
++        ::opstone::Flow::Next => Flow::Next,
++        ::opstone::Flow::Conditional => Flow::Conditional,
++        ::opstone::Flow::Jump => Flow::Jump,
++        ::opstone::Flow::Call => Flow::Call,
++        ::opstone::Flow::Return => Flow::Return,
++        ::opstone::Flow::Stop => Flow::Stop,
++    }
++}
++fn operand(arg: Arg, width: u16, access: u8, modified: bool) -> Operand {
++    Operand {
++        arg,
++        width,
++        access,
++        modified,
++        arrangement: None,
++        transform: None,
++    }
++}
++struct X86Adapter(x86::X86);
++impl Decoder for X86Adapter {
++    fn decode(&mut self, bytes: &[u8], address: u64) -> Option<Instruction> {
++        let i = self.0.decode_one(bytes, address).ok()?;
++        address.checked_add(u64::from(i.size))?;
++        let name = |r: x86::Register| r.name_in(self.0.mode).unwrap_or("").to_owned();
++        let mut arguments = String::new();
++        i.write_operands(&mut arguments).ok()?;
++        let operands = i
++            .operands
++            .iter()
++            .map(|o| {
++                let arg = match o.value {
++                    x86::OperandValue::Register(r) => Arg::Reg { name: name(r) },
++                    x86::OperandValue::Immediate(value) => Arg::Imm { value },
++                    x86::OperandValue::Memory(m) => Arg::Mem {
++                        base: m.base.map(name).unwrap_or_default(),
++                        index: m.index.map(name).unwrap_or_default(),
++                        index_extend: None,
++                        scale: i32::from(m.scale),
++                        displacement: m.displacement,
++                        segment: m.segment.map(name).unwrap_or_default(),
++                    },
++                };
++                operand(arg, o.width, o.access.0, false)
++            })
++            .collect();
++        let normal = if self.0.mode == x86::Mode::X32 {
++            32
++        } else {
++            64
++        };
++        let modified = i.address_size != normal || i.locked || i.mnemonic().contains(' ');
++        Some(Instruction {
++            address,
++            size: i.size,
++            arm_mode: None,
++            predicate: None,
++            mnemonic: i.mnemonic().into(),
++            arguments,
++            operands,
++            flow: flow(i.flow),
++            target: i.target,
++            relocation: None,
++            modified,
++            writes_flags: i.updates_flags,
++            writeback: 0,
++        })
++    }
++}
++struct ArmAdapter {
++    backend: arm::Arm,
++    state: StreamState,
++    next: Option<u64>,
++}
++fn arm_name(r: arm::Register) -> String {
++    match r {
++        arm::Register::SP => "sp",
++        arm::Register::LR => "lr",
++        arm::Register::PC => "pc",
++        other => other.asm_name().unwrap_or(""),
++    }
++    .into()
++}
++fn arm_operand(arg: Arg, access: u8, modified: bool) -> Operand {
++    // Veyra's scalar ARM lifter interprets 32-bit register operands. Memory width
++    // and unsupported vector/FP semantics remain with the instruction mnemonic.
++    let width = if matches!(arg, Arg::Reg { .. }) {
++        32
++    } else {
++        0
++    };
++    operand(arg, width, access, modified)
++}
++impl Decoder for ArmAdapter {
++    fn decode(&mut self, bytes: &[u8], address: u64) -> Option<Instruction> {
++        if self.next != Some(address) {
++            self.state = StreamState::default();
++        }
++        self.next = None;
++        let i = self
++            .backend
++            .decode_with_state(bytes, address, &mut self.state)
++            .ok()?;
++        self.next = Some(address.checked_add(u64::from(i.size))?);
++        let mode = match self.backend.mode {
++            arm::Mode::Arm => Mode::Arm,
++            arm::Mode::Thumb => Mode::Thumb,
++        };
++        let mut arguments = String::new();
++        i.write_operands(&mut arguments).ok()?;
++        let mut operands = Vec::new();
++        for o in &i.operands {
++            let mut modified = o.shift.is_some();
++            let access = o.access.0;
++            let arg = match o.value {
++                arm::OperandValue::Register(r) => Arg::Reg { name: arm_name(r) },
++                arm::OperandValue::Immediate(value) => Arg::Imm { value },
++                arm::OperandValue::RegisterList(mask) => {
++                    const GPR: [&str; 16] = [
++                        "r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11",
++                        "r12", "sp", "lr", "pc",
++                    ];
++                    for (bit, r) in GPR.iter().enumerate() {
++                        if mask & (1 << bit) != 0 {
++                            operands.push(arm_operand(
++                                Arg::Reg { name: (*r).into() },
++                                access,
++                                false,
++                            ));
++                        }
++                    }
++                    continue;
++                }
++                arm::OperandValue::VectorList {
++                    first,
++                    count,
++                    stride,
++                    ..
++                } => {
++                    for n in 0..count {
++                        let r = i.vector_register(first, stride, n);
++                        operands.push(operand(Arg::Reg { name: arm_name(r) }, 64, access, true));
++                    }
++                    continue;
++                }
++                arm::OperandValue::Memory(m) => {
++                    modified |= m.shift.is_some() || m.subtract;
++                    Arg::Mem {
++                        base: arm_name(m.base),
++                        index: m.index.map(arm_name).unwrap_or_default(),
++                        index_extend: None,
++                        scale: if m.subtract { -1 } else { 1 },
++                        displacement: i64::from(m.displacement),
++                        segment: String::new(),
++                    }
++                }
++                _ => Arg::Other,
++            };
++            operands.push(arm_operand(arg, access, modified));
++        }
++        use Condition::*;
++        // IT describes the predicate of subsequent instructions. Veyra stores only the predicate for executing the current instruction here.
++        let predicate = i
++            .condition
++            .filter(|_| i.id != arm::InstructionId::IT)
++            .and_then(|c| {
++                [Eq, Ne, Hs, Lo, Mi, Pl, Vs, Vc, Hi, Ls, Ge, Lt, Gt, Le]
++                    .get(usize::from(c))
++                    .copied()
++            });
++        // Veyra's generic modifier flags address writeback. Opstone also sets
++        // writeback for tied ALU operands and implicit stack updates. PUSH/POP
++        // have just a register list, whereas LDM/STM expose their base first.
++        let explicit_base = i
++            .operands
++            .iter()
++            .any(|o| matches!(o.value, arm::OperandValue::Memory(_)))
++            || matches!(
++                i.operands.as_slice(),
++                [
++                    arm::Operand {
++                        value: arm::OperandValue::Register(_),
++                        ..
++                    },
++                    arm::Operand {
++                        value: arm::OperandValue::RegisterList(_),
++                        ..
++                    },
++                ]
++            );
++        Some(Instruction {
++            address,
++            size: i.size,
++            arm_mode: Some(mode),
++            predicate,
++            mnemonic: i.mnemonic().into(),
++            arguments,
++            modified: i.writeback && explicit_base,
++            operands,
++            flow: flow(i.flow),
++            target: i.target,
++            relocation: None,
++            writes_flags: i.updates_flags,
++            writeback: 0,
++        })
++    }
++}
+diff --git a/src/ir.rs b/src/ir.rs
+index a3421097b54113b04ebad7da5ccab432254336f2..df2cb409cdee4938edeb2d948285301d9fbb5786 100644
+--- a/src/ir.rs
++++ b/src/ir.rs
+@@ -515,11 +515,11 @@ fn stack_instruction(i: &Instruction, c: &Context) -> Option<Vec<Node>> {
+     }
+     if matches!(c.arch, "arm32" | "thumb")
+         && !i.modified
+-        && matches!(i.mnemonic.as_str(), "push" | "pop")
++        && matches!(i.arm_opcode(), "push" | "pop")
+         && !ops.is_empty()
+     {
+         let count = ops.len() as i64;
+-        let push = i.mnemonic == "push";
++        let push = i.arm_opcode() == "push";
+         for (j, op) in ops.iter().enumerate() {
+             let Arg::Reg { name } = &op.arg else {
+                 return None;
+diff --git a/tests/matrix.py b/tests/matrix.py
+index 8b9b02ba960ca904fd6594c6300dd286e8f53132..2538e54fd22a5b0b93397d459ace1bb5b1f8c3c3 100644
+--- a/tests/matrix.py
++++ b/tests/matrix.py
+@@ -102,6 +102,71 @@ def verify_leaf(vra, path, arch, fmt, opt):
+         assert result == (x + 3) & 0xffffffff, (arch, fmt, opt, x, result)
+
+
++class StackTrace(dict):
++    def __init__(self):
++        super().__init__()
++        self.events = []
++
++    def __setitem__(self, address, value):
++        self.events.append(("store", address, value))
++        super().__setitem__(address, value)
++
++    def __getitem__(self, address):
++        value = super().__getitem__(address)
++        self.events.append(("load", address, value))
++        return value
++
++
++def verify_arm_stack(vra, obj, function, saved_reg):
++    flags = ("--function", function)
++    asm = inspect(vra, "disasm", obj, *flags)["instructions"]
++    push, pop = asm[0], asm[-1]
++    assert [push["flow"], pop["flow"]] == ["next", "return"]
++    assert [op["name"] for op in push["operands"]] == [saved_reg, "lr"]
++    assert [op["name"] for op in pop["operands"]] == [saved_reg, "pc"]
++    assert not push["modified"] and not pop["modified"]
++    cfg = inspect(vra, "cfg", obj, *flags)
++    block, = cfg["blocks"]
++    assert block["end"] == pop["address"] + pop["size"] and block["edges"] == [], block
++    ir_block, = inspect(vra, "ir", obj, *flags, "--unoptimized")["blocks"]
++    for sp, saved, lr, x in [(0x8000, 0x13572468, 0x80000101, 9),
++                             (0x9000, 0xfedcba98, 0x40002000, 0xffffffff)]:
++        registers = {"sp_in": sp, saved_reg + "_in": saved, "lr_in": lr,
++                     "r0_in": x, "memory_in": 0, "flags_in": 0}
++        memory = StackTrace()
++        effects = {}
++        for node in ir_block["nodes"]:
++            assert node["kind"] != "opaque", node
++            source, = node["sources"]
++            start = len(memory.events)
++            value = eval_expr(node["expr"], registers, memory)
++            events = effects.setdefault(source, [])
++            events.extend(memory.events[start:])
++            if dest := node["dest"]:
++                registers[dest] = value
++                if not dest.startswith("memory_"):
++                    events.append(("assign", dest.rsplit("_i", 1)[0], value))
++            elif node["kind"] == "return":
++                events.append(("return", value))
++        assert effects[push["address"]] == [
++            ("store", sp - 8, saved), ("store", sp - 4, lr), ("assign", "sp", sp - 8)]
++        assert effects[pop["address"]] == [
++            ("load", sp - 8, saved), ("assign", saved_reg, saved),
++            ("load", sp - 4, lr), ("assign", "return_target", lr),
++            ("assign", "sp", sp), ("return", (x + 3) & 0xffffffff)]
++
++
++def verify_thumb_stack(vra, cc, root):
++    # Saving a low register forces the narrow encoding. R11 selects Thumb-2.
++    for name, reg in (("narrow", "r4"), ("wide", "r11")):
++        asm, obj = root / (name + ".s"), root / (name + ".o")
++        asm.write_text(f".syntax unified\n.thumb\n.global stack_leaf\n.thumb_func\n"
++                       f"stack_leaf:\n push {{{reg}, lr}}\n mov {reg}, r0\n"
++                       f" adds r0, #3\n pop {{{reg}, pc}}\n")
++        run(cc, "-target", "armv7-unknown-linux-gnueabihf", "-c", asm, "-o", obj)
++        verify_arm_stack(vra, obj, "stack_leaf", reg)
++
++
+ def verify_stripped_dispatch(vra, cc, linker, root):
+     obj, named, stripped = (root / name for name in ("dispatch.o", "named", "stripped"))
+     for mode in ("-fPIC", "-fno-pic"):
+@@ -217,9 +282,10 @@ def main():
+         a64_memory.verify(vra, args.cc, root)
+         vector_matrix.verify(vra, args.cc, root)
+         # Inspect a licensed third-party object from the decoder installed for this build.
+-        libdir = Path(run("pkg-config", "--variable=libdir", "capstone").decode().strip())
+-        archive = libdir / "libcapstone.a"
+-        if archive.is_file():
++        pc = shutil.which("pkg-config")
++        libdir = subprocess.run([pc, "--variable=libdir", "capstone"], capture_output=True, text=True) if pc else None
++        archive = Path(libdir.stdout.strip()) / "libcapstone.a" if libdir and libdir.returncode == 0 and libdir.stdout.strip() else None
++        if archive and archive.is_file():
+             members = run("ar", "t", archive).decode().splitlines()
+             member = next(m for m in members if Path(m).name in ("cs.o", "cs.c.o"))
+             obj = root / "capstone.o"
+@@ -236,10 +302,13 @@ def main():
+                 header = inspect(vra, "info", path)["header"]
+                 assert (header["format"], header["arch"]) == (fmt, arch), header
+                 verify_leaf(vra, path, arch, fmt, opt)
++                if arch == "arm32" and opt == 0:
++                    verify_arm_stack(vra, path, "add_three", "r11")
+                 assert inspect(vra, "strings", path, "--filter", "Veyra portable")
+                 assert inspect(vra, "relocations", path)
+                 objects[triple] = path
+-        print("16 cross-compiled objects, 96 source/IR value comparisons passed")
++        verify_thumb_stack(vra, args.cc, root)
++        print("16 cross-compiled objects, 96 source/IR value comparisons and ARM/Thumb stack effects passed")
+         macho = root / "metadata.o"
+         run(args.cc, "-target", "arm64-apple-macos11", "-c", ROOT / "tests/fixtures/metadata.m", "-o", macho)
+         metadata = inspect(vra, "metadata", macho)
+diff --git a/tests/opstone.rs b/tests/opstone.rs
+index af0c59e4532d756c48cd257699fd1ef4624061e9..30e223bc951ac9cd64f0a657126cc7e66a02293a 100644
+--- a/tests/opstone.rs
++++ b/tests/opstone.rs
+@@ -107,3 +107,17 @@ fn cli_lifts_an_aarch64_function() {
+             .any(|line| line["text"].as_str().unwrap().contains("return 7;"))
+     );
+ }
++
++#[test]
++fn explicit_arm_address_writeback_stays_visible_to_the_lifter() {
++    let mut decoder = veyra::decode::builtin("arm32", false).unwrap();
++    // str r0, [r1, #4]! and ldm r0!, {r2,r3} both modify an explicit base.
++    for word in [0xe5a1_0004_u32, 0xe8b0_000c] {
++        assert!(
++            decoder
++                .decode(&word.to_le_bytes(), 0x1000)
++                .unwrap()
++                .modified
++        );
++    }
++}
+diff --git a/tests/package_smoke.py b/tests/package_smoke.py
+index d10b42750c44dd2b8547b2da45a54170c0a7634b..91783accadeb19b810c5340ccf78199a3ca0b2e3 100644
+--- a/tests/package_smoke.py
++++ b/tests/package_smoke.py
+@@ -41,6 +41,21 @@ with tempfile.TemporaryDirectory() as temp:
+     code.write_bytes(bytes.fromhex("80008052000c0011c0035fd6"))
+     a64 = json.loads(subprocess.check_output([exe, "decompile", code, "--raw", "--arch", "arm64", "--json"], cwd=root))
+     assert any("return 7;" in line["text"] for line in a64["lines"])
++    modes = {
++        "x86": ("4890c3", ["dec", "nop", "ret"]),
++        "x86-64": ("4890c3", ["nop", "ret"]),
++        "arm32": ("1eff2fe1", ["bx"]),
++        "thumb": ("7047", ["bx"]),
++        "arm64": ("c0035fd6", ["ret"]),
++        "arm64e": ("ff0f5fd6", ["retab"]),
++    }
++    for mode, (encoding, mnemonics) in modes.items():
++        code.write_bytes(bytes.fromhex(encoding))
++        cmd = [exe, "disasm", code, "--raw", "--arch", mode, "--base", "0x1000", "--json"]
++        rows = json.loads(subprocess.check_output(cmd, cwd=root))["instructions"]
++        assert [r["mnemonic"] for r in rows] == mnemonics, (mode, rows)
++        assert rows[-1]["flow"] == "return", (mode, rows)
++    print("packaged native decoder exercised all six modes")
+     if os.name != "nt":
+         asm = json.loads(subprocess.check_output([exe, "disasm", sample, "--function", "add_three", "--json"], cwd=root))
+         assert asm["instructions"][-1]["flow"] == "return"

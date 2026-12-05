@@ -41,3 +41,7 @@ Veyra revision `7b467f9` routes ARM64 and ARM64e through Opstone and the other f
 | Later · another architecture | Choose the next instruction set from a concrete consumer workload. Reuse the backend trait, stream iterator, typed errors, formatting interface and differential harness. | Deliver one native backend that builds offline, with pinned reference inputs, field-level fixture results, explicit coverage gaps and a release benchmark. |
 
 The priority order is a proposal. A new measurement should name the Opstone and Capstone commits, update both ARM fixture rows from the same run, and link the report that supports the change. [Verification commands](docs/verification.md) · [Multi-mode benchmarks](docs/multimode-results.md#release-throughput)
+
+## Standalone replacement work
+
+The Veyra integration now targets `8ae6100`. The reviewable patch corrects stack writeback translation and makes all six modes use Opstone by default. Local verification includes the full linked compiler matrix, ordered push/pop IR effects, Mach-O and the local CoreVideo case, alongside the Rust suite and package tests. The full C compatibility target is Capstone 5.0.9. The architecture figures above describe the native Capstone 6 baseline at `c9a7507`. [Patch, pins and verification](docs/veyra.md)

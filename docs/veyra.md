@@ -1,0 +1,32 @@
+# Veyra native integration
+
+The production patch applies to Veyra `8ae61009c88d12d9f318e5f8310e10ce94d1613e`. It pins public Opstone `c9a7507754681b9ecfea0cf63585596555b61788` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
+
+## Consumer compatibility
+
+Veyra’s bridge uses Capstone 5.0.9 (`022575848782a4801fd150fdbc927effcbca0864`). It reads register names, operand access, widths, memory addressing, shift/subtraction flags, predicates, control flow and direct targets. Opstone’s native records follow Capstone 6.0.0-alpha12 (`3fac3cfada378a610c23c39cc027df449c27f5be`). The adapter maps Rust types to Veyra’s operands and flow. It uses register names and typed values so differences in numeric IDs between versions do not change the lifter inputs. The separate full-library replacement target is the 5.0.9 public C surface.
+
+## ARM stack regression
+
+With the adapter from Opstone `2866841ae07ed1daf75296d356306999b1951d10`, all 41 Veyra Rust tests passed. The full compiler matrix failed on ARMv7 ELF `add_three` from `tests/fixtures/portable.c`, built with `clang -target armv7-unknown-linux-gnueabihf -O0 -g -fno-stack-protector -ffreestanding`. Veyra marked both `push {r11, lr}` and `pop {r11, pc}` as modified. Push produced opaque IR. Pop had return flow and omitted both stack loads and SP restoration.
+
+The adapter now checks for an explicit memory operand or a base register followed by a register list before mapping writeback to the generic modifier. A stack alias has only its register list. The Thumb form `adds r0, #3` has a tied destination and no explicit memory base. Both can use the normal scalar lifter. Opstone’s public A32 stack records retain writeback and SP read/write effects. A regression verifies that `str r0, [r1, #4]!` and `ldm r0!, {r2,r3}` retain their explicit-base modifier. [Public record regression](../tests/arm_stack.rs)
+
+The compiler tests evaluate unoptimized IR with distinct stack, saved-register and link-register values. For initial SP `S`, push must store the saved register at `S-8`, then LR at `S-4`, then decrement SP by 8. Pop must load the saved register and return target in that order, restore SP and terminate the block with return flow. The matrix checks the original A32 compiler fixture and both narrow and wide Thumb encodings.
+
+## Verification
+
+The macOS arm64 run passed 42 Rust tests, the full linked compiler matrix, ARM/Thumb interworking, the Mach-O suite and the local CoreVideo symbol/IR regression. The package smoke test unpacked the release archive, exercised all six modes and loaded the fixture plugin. Its executable linked system libraries including SQLite. The library listing and symbol table contained no Capstone library or decoder entry point. The development host had Capstone 5 installed for reference checks.
+
+Run the following from Opstone. The driver checks and applies the production patch in an isolated checkout and retains the package and dependency listing. The local mode substitutes the current Opstone checkout. The linked matrix needs Clang, LLVM linkers and debug tools, and the usual Veyra build prerequisites. With a populated Cargo cache, add `--offline`.
+
+```sh
+python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine pinned
+python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine local
+# Optional on macOS with the local regression image
+python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine pinned --corevideo /path/to/CoreVideo
+```
+
+To reproduce the original failure, apply the patch, replace `src/decode/native_modes.rs` with the output of `git -C /path/to/Opstone show 2866841:tools/modes/veyra/native_modes.rs`, build and run `python3 tests/matrix.py --vra target/release/vra --require-linked`. The first failing check is the opaque A32 push.
+
+The Linux workflow also runs the package smoke tests in a fresh Ubuntu container. It checks the installed package list and dynamic loader cache for Capstone before launching the packaged binary. [Workflow](../.github/workflows/veyra.yml)

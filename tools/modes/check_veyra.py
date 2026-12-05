@@ -1,118 +1,143 @@
 #!/usr/bin/env python3
-"""Run the pinned Veyra consumer tests against the local Opstone path dependency."""
+"""Apply the production integration patch to a disposable Veyra checkout and test it."""
 import argparse
-import importlib.util
-import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
-import tarfile
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = "7b467f9b2b5bcaa99a316f74de2abd241b77da03"
+REVISION = "8ae61009c88d12d9f318e5f8310e10ce94d1613e"
+PATCH = Path(__file__).parent / "veyra/opstone-default.patch"
 
 
-def replace(path, old, new):
-    source = path.read_text()
-    if source.count(old) != 1:
-        raise ValueError(f"expected one occurrence of {old!r} in {path}")
-    path.write_text(source.replace(old, new))
+def dependencies(exe, out):
+    listing = subprocess.check_output(
+        ["otool", "-L", exe] if sys.platform == "darwin" else ["ldd", exe], text=True
+    )
+    (out / "linked-libraries.txt").write_text(listing)
+    symbols = subprocess.check_output(["nm", exe], text=True)
+    if "capstone" in listing.lower() or re.search(
+        r"\s_?cs_(?:open|disasm|disasm_iter|regs_access|option|close)$", symbols, re.M
+    ):
+        raise RuntimeError("Capstone found in the packaged executable")
 
 
-def install_adapter(source):
-    manifest = source / "Cargo.toml"
-    replace(manifest, 'default = ["legacy-capstone"]', "default = []")
-    replace(
-        manifest,
-        'git = "https://github.com/speedyfriend433/Opstone.git", '
-        'rev = "06ea3a14d01f4258398bde6412cc8be6e5085265"',
-        "path = " + json.dumps(str(ROOT)),
+def verify(args, source, env, out):
+    def run(*cmd):
+        print("+", *cmd, flush=True)
+        subprocess.run(cmd, cwd=source, env=env, check=True)
+
+    run("git", "checkout", "--quiet", "--detach", REVISION)
+    run("git", "apply", "--check", PATCH)
+    run("git", "apply", PATCH)
+    if args.engine == "local":
+        # Exercise a candidate checkout without changing the production patch's Git pin.
+        manifest = source / "Cargo.toml"
+        data, n = re.subn(
+            r'(?m)^opstone = \{ git = "https://github\.com/Veyra-rust/Opstone\.git",[^\n]+$',
+            lambda _: "opstone = { path = " + json.dumps(str(ROOT)) + " }",
+            manifest.read_text(),
+        )
+        if n != 1:
+            raise ValueError("expected one production Opstone dependency")
+        manifest.write_text(data)
+        run("cargo", "tree", "--edges", "normal", "--depth", "1")
+    run("cargo", "test", "--locked")
+    run("cargo", "build", "--release", "--locked")
+    exe = source / "target/release/vra"
+    run(
+        sys.executable,
+        "-u",
+        "tests/matrix.py",
+        "--vra",
+        exe,
+        "--cc",
+        args.clang,
+        "--require-linked",
     )
-    # The pinned tests are gated by the old decoder backend even though they
-    # only use the public Veyra API. Their contents and assertions are unmodified.
-    replace(
-        manifest,
-        'name = "pipeline"\nrequired-features = ["legacy-capstone"]',
-        'name = "pipeline"',
-    )
-    replace(
-        source / "src/components.rs",
-        '        #[cfg(feature = "legacy-capstone")]\n        for arch in ["arm32"',
-        '        for arch in ["arm32"',
-    )
-    decoder = source / "src/decode.rs"
-    replace(decoder, "mod opstone;", "mod opstone;\nmod native_modes;")
-    archs = '"arm32" | "thumb" | "x86" | "x86-64"'
-    replace(
-        decoder,
-        '        #[cfg(feature = "legacy-capstone")]\n'
-        f"        {archs} => {{\n"
-        "            Ok(Box::new(legacy::LegacyDecoder::new(arch, big)?))\n        }",
-        f"        {archs} => native_modes::new(arch, big),",
-    )
-    shutil.copyfile(
-        Path(__file__).parent / "veyra/native_modes.rs",
-        source / "src/decode/native_modes.rs",
-    )
+    if args.corevideo:
+        run(
+            sys.executable,
+            "-u",
+            "tests/macho_matrix.py",
+            "--vra",
+            exe,
+            "--cc",
+            args.clang,
+            "--corevideo",
+            args.corevideo.resolve(),
+        )
+    # The matrix runs the full Mach-O and ARM interworking suites on its own.
+    with tempfile.TemporaryDirectory(dir=out) as staging:
+        dist = Path(staging)
+        run(sys.executable, "ci/package.py", "--out", dist)
+        run(sys.executable, "tests/package_smoke.py", dist)
+        (archive,) = dist.glob("*.tar.gz")
+        with tempfile.TemporaryDirectory() as unpacked:
+            shutil.unpack_archive(archive, unpacked)
+            (packaged,) = Path(unpacked).glob("*/vra")
+            dependencies(packaged, out)
+        for f in dist.iterdir():
+            shutil.copy2(f, out / f.name)
+    for name in ("package_smoke.py", "native_plugin.py"):
+        shutil.copy2(source / "tests" / name, out / name)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--veyra", type=Path, required=True, help="local Veyra Git repository"
+        "--veyra", type=Path, required=True, help="local Veyra Git checkout"
     )
+    parser.add_argument("--output", type=Path, default=ROOT / "target/veyra-check")
+    parser.add_argument("--engine", choices=["local", "pinned"], default="local")
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "target/veyra-integration"
+        "--offline", action="store_true", help="use the populated Cargo cache"
     )
+    parser.add_argument("--cargo-home", type=Path)
     parser.add_argument(
-        "--cargo-home", type=Path, help="writable Cargo cache with Veyra dependencies"
+        "--corevideo", type=Path, help="optional local Mach-O regression image"
     )
+    parser.add_argument("--clang", default="clang")
     parser.add_argument(
-        "--clang", default="clang", help="clang supporting the ARMv7 target"
-    )
-    parser.add_argument(
-        "--linker",
-        default="ld.lld",
-        help="path to LLVM ld.lld or its lld multicall binary",
+        "--linker", help="optional path to LLVM's lld multicall executable"
     )
     args = parser.parse_args()
-    clang, linker = shutil.which(args.clang), shutil.which(args.linker)
-    if not (clang and linker):
-        parser.error(
-            "set --clang and --linker to available clang and LLVM lld executables"
-        )
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "CARGO_TARGET_DIR": str(output / "build")}
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
     if args.cargo_home:
         env["CARGO_HOME"] = str(args.cargo_home.resolve())
-    tree = subprocess.check_output(["git", "-C", args.veyra, "archive", REVISION])
-    with tempfile.TemporaryDirectory(dir=output) as workspace:
-        work = Path(workspace)
-        source = work / "source"
-        with tarfile.open(fileobj=io.BytesIO(tree)) as files:
-            files.extractall(source, filter="data")
-        install_adapter(source)
+    if args.offline:
+        env["CARGO_NET_OFFLINE"] = "true"
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        work = Path(tmp)
+        if args.linker:
+            linker = shutil.which(args.linker)
+            if not linker:
+                parser.error("unable to locate LLVM lld")
+            for name in ("ld.lld", "ld64.lld", "lld-link"):
+                (work / name).symlink_to(Path(linker).resolve())
+            env["PATH"] = os.pathsep.join((str(work), env["PATH"]))
+        source = work / "Veyra"
         subprocess.run(
-            ["cargo", "test", "--offline", "--no-default-features"],
-            cwd=source,
-            env=env,
+            [
+                "git",
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                "--no-hardlinks",
+                args.veyra.resolve(),
+                source,
+            ],
             check=True,
         )
-        # LLVM lld selects the ELF frontend by the name it was invoked with.
-        elf_linker = work / "ld.lld"
-        elf_linker.symlink_to(Path(linker).resolve())
-        spec = importlib.util.spec_from_file_location(
-            "arm_matrix", source / "tests/arm_matrix.py"
-        )
-        matrix = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(matrix)
-        objects = work / "objects"
-        objects.mkdir()
-        matrix.verify(output / "build/debug/vra", clang, elf_linker, objects)
+        env["CARGO_TARGET_DIR"] = str(source / "target")
+        verify(args, source, env, out)
 
 
 if __name__ == "__main__":

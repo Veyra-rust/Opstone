@@ -1,0 +1,45 @@
+name: Veyra integration
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  compiler-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Veyra-rust/Veyra
+          ref: 8ae61009c88d12d9f318e5f8310e10ce94d1613e
+          path: target/upstream-veyra
+      - name: Install compiler matrix tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm libsqlite3-dev pkg-config
+          rustup update stable
+          rustup default stable
+      - name: Test Rust core offline
+        run: cargo test --offline --locked
+      - name: Run all six native modes through Veyra
+        run: python3 tools/modes/check_veyra.py --veyra target/upstream-veyra --output target/veyra-check
+      - name: Run the packaged executable on a clean Linux installation
+        run: |
+          docker run --rm -v "$PWD/target/veyra-check:/release:ro" ubuntu:24.04 sh -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends python3 clang libc6-dev binutils libsqlite3-0 > /tmp/install.log
+            if dpkg-query -W -f="\${binary:Package}\n" | grep -i capstone; then exit 1; fi
+            if ldconfig -p | grep -i capstone; then exit 1; fi
+            tar -xf /release/vra-*.tar.gz -C /tmp
+            ldd /tmp/vra-*/vra
+            python3 /release/package_smoke.py /release
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veyra-native-package
+          path: |
+            target/veyra-check/*.tar.gz
+            target/veyra-check/*.sha256
+            target/veyra-check/linked-libraries.txt
