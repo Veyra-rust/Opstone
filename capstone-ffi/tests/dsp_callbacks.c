@@ -1,0 +1,113 @@
+// Compare real variadic arguments, destination capacities, and publicly
+// rendered text.
+#include <assert.h>
+#include <capstone/capstone.h>
+#include <inttypes.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned calls, mutate;
+static void escaped(const char *s) {
+  for (; *s; ++s) {
+    if (*s == '\n' || *s == '\r')
+      printf("\\x%02x", (unsigned char)*s);
+    else
+      putchar((unsigned char)*s);
+  }
+}
+static int format(char *dst, size_t left, const char *fmt, va_list ap) {
+  char observation[768];
+  va_list cp;
+  va_copy(cp, ap);
+  int needed = vsnprintf(observation, sizeof observation, fmt, cp);
+  va_end(cp);
+  assert(needed >= 0 && (size_t)needed < sizeof observation);
+  printf("|%zu:", left);
+  escaped(fmt);
+  fputs("=>", stdout);
+  escaped(observation);
+  calls++;
+  if (mutate && !strcmp(fmt, "b%s"))
+    return snprintf(dst, left, "ble+");
+  if (mutate && (!strcmp(fmt, "%%%s") || !strcmp(fmt, "%u") ||
+                 !strcmp(fmt, ".D%s%u") || !strcmp(fmt, "%s:%s")))
+    return snprintf(dst, left, "<%s>", observation);
+  return vsnprintf(dst, left, fmt, ap);
+}
+static void run(csh h, unsigned mode, const uint8_t *data, size_t n,
+                uint64_t pc) {
+  cs_insn *slot = cs_malloc(h);
+  assert(slot);
+  calls = 0;
+  const uint8_t *next = data;
+  while (cs_disasm_iter(h, &next, &n, &pc, slot)) {
+    printf("=>%u@", slot->id);
+    escaped(slot->mnemonic);
+    putchar('/');
+    escaped(slot->op_str);
+    if (mode % 3 == 2 && mode < 3)
+      printf("(%u,%u,%d)", slot->detail->ppc.bc, slot->detail->ppc.bh,
+             slot->detail->ppc.update_cr0);
+  }
+  printf("#%u,%zu\n", calls, n);
+  cs_free(slot, 1);
+}
+int main(int argc, char **argv) {
+  cs_opt_mem hook = {malloc, calloc, realloc, free, format};
+  assert(cs_option(0, CS_OPT_MEM, (size_t)&hook) == CS_ERR_OK);
+  csh h[6];
+  for (int m = 0; m < 6; m++) {
+    cs_arch a = m % 3 == 0   ? CS_ARCH_SYSZ
+                : m % 3 == 1 ? CS_ARCH_TMS320C64X
+                             : CS_ARCH_PPC;
+    cs_mode mode =
+        a == CS_ARCH_PPC ? CS_MODE_64 | CS_MODE_BIG_ENDIAN : CS_MODE_BIG_ENDIAN;
+    assert(!cs_open(a, mode, &h[m]));
+    assert(!cs_option(h[m], CS_OPT_DETAIL, m < 3 ? CS_OPT_ON : CS_OPT_OFF));
+  }
+  if (argc > 1 && !strcmp(argv[1], "batch")) {
+    uint8_t x[36];
+    while (fread(x, 1, sizeof x, stdin) == sizeof x) {
+      if (x[0] >= 6 || x[2] > 32)
+        return EXIT_FAILURE;
+      if (x[0] % 3 == 2) {
+        cs_option(h[x[0]], CS_OPT_MODE,
+                  CS_MODE_BIG_ENDIAN | (x[3] & 2   ? CS_MODE_QPX
+                                        : x[3] & 4 ? CS_MODE_PS
+                                                   : CS_MODE_64));
+        cs_option(h[x[0]], CS_OPT_SYNTAX,
+                  x[3] & 1 ? CS_OPT_SYNTAX_NOREGNAME : CS_OPT_SYNTAX_DEFAULT);
+      }
+      mutate = x[1];
+      run(h[x[0]], x[0], x + 4, x[2], 0x1000);
+    }
+  } else {
+    const uint8_t sysz[] = {0xed, 0,    0,    0,    0, 0x1a, 0x5a, 0x0f, 0x1f,
+                            0xff, 0xc2, 0x09, 0x80, 0, 0,    0,    7,    0xf7};
+    const uint8_t dsp[] = {1,    0xac, 0x88, 0x40, 0x81, 0xac, 0x88,
+                           0x43, 0,    0,    0,    0,    2,    0x90,
+                           0x32, 0x96, 2,    0x80, 0x46, 0x9e, 5,
+                           0x3c, 0x83, 0xe6, 0xb,  0xc,  0x8b, 0x24};
+    const uint8_t ppc[] = {0x80, 0x20, 0,    0,    0x80, 0x3f, 0, 0,
+                           0x10, 0x43, 0x23, 0xe,  0xd0, 0x44, 0, 0x80,
+                           0x4c, 0x43, 0x22, 2,    0x2d, 3,    0, 0x80,
+                           0x7c, 0x43, 0x20, 0x14, 0x4f, 0x20, 0, 0x21};
+    for (mutate = 0; mutate < 2; mutate++)
+      for (int i = 0; i < 6; i++) {
+        run(h[i], i,
+            i % 3 == 0   ? sysz
+            : i % 3 == 1 ? dsp
+                         : ppc,
+            i % 3 == 0   ? sizeof sysz
+            : i % 3 == 1 ? sizeof dsp
+                         : sizeof ppc,
+            0x1000);
+      }
+  }
+  for (int m = 0; m < 6; m++)
+    cs_close(&h[m]);
+  return 0;
+}

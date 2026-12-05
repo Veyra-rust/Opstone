@@ -1,0 +1,21 @@
+# Stable SystemZ, TMS320C64x and PowerPC printf callbacks
+
+A program that registers its own `cs_opt_mem.vsnprintf` can observe the original printf format, variadic arguments, call order and remaining output-buffer length. It can also replace the resulting bytes. The stable C adapter forwards these arguments using the platform C calling convention. The native Rust library keeps formatting separate from decoding.
+
+The SystemZ corpus includes register and address printing, signed targets, table selector paths and the original 5.0.9 MC input. TMS320C64x covers issue-unit, predicate, cross-path, memory and register-pair syntax, including the post-printer that reads the caller's first-pass output. PowerPC includes branch aliases, register names and numeric syntax, the default, QPX and paired-single decoders, and changes to branch spelling that affect the public instruction ID, condition and hint. Each CPU sees 16,384 seeded random inputs in addition to its architecture-specific corpus.
+
+| Backend | Requests | Requests with a decoded instruction | Calls to the callback | Exact requests |
+| --- | ---: | ---: | ---: | ---: |
+| SystemZ | 105,720 | 81,912 | 287,704 | 105,720 |
+| TMS320C64x | 86,160 | 65,904 | 147,326 | 86,160 |
+| PowerPC | 124,876 | 109,540 | 103,644 | 124,876 |
+
+Each input runs with detail on and off, once with a forwarding callback and once with one that substitutes text. The C client compares the original conversion specifier, arguments rendered by the host C library, supplied capacity, final ID, mnemonic, operands, call count and remaining bytes. The PowerPC client also compares branch condition, hint and CR0 update. These runs used an arm64 macOS host and the 5.0.9 reference pinned in [the compatibility inventory](compatibility.md).
+
+After building the stable reference and Rust library, run the corpus with the following command.
+
+```sh
+python3 capstone-ffi/tools/check_dsp_callbacks.py
+```
+
+The checker writes request totals and the first mismatches per architecture under `target/stable-abi/dsp-controls/`. The fixed-input C control also runs in the Windows x64 and Linux i686 host-client workflow.

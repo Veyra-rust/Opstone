@@ -94,6 +94,12 @@ impl Register {
     }
 }
 impl Instruction {
+    /// The base mnemonic, fixed operand text and control-register source spelling
+    /// used before the stable predicate/issue-unit post-printer.
+    #[doc(hidden)]
+    pub fn writer_layout(&self) -> (&'static str, &'static str, bool) {
+        (self.base_mnemonic, self.fixed_operand, self.mvc_source)
+    }
     pub fn write_mnemonic(&self, out: &mut impl Write) -> fmt::Result {
         if let Some(reg) = self.condition {
             write!(

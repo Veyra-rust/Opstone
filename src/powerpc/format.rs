@@ -31,7 +31,9 @@ impl Instruction {
     }
     fn branch(&mut self, offset: i64) {
         let base = if self.desc.5 { 0 } else { self.address };
-        self.unsigned(base.wrapping_add_signed(i64::from((offset as i32).wrapping_mul(4))));
+        let target = base.wrapping_add_signed(i64::from((offset as i32).wrapping_mul(4)));
+        self.atoms.push(Atom::Branch(target));
+        self.operands.push(Operand::Immediate(target as i64));
     }
     fn piece(&mut self, p: Piece, args: &[Raw]) -> Option<()> {
         let at = |i: u8| args.get(usize::from(i)).copied();

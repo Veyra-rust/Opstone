@@ -58,6 +58,8 @@ macro_rules! emit {
     };
 }
 
+#[path = "callbacks_dsp.rs"]
+mod dsp;
 mod numeric;
 mod bpf;
 mod m680x;
@@ -125,12 +127,12 @@ fn wasm(out: &mut Stream, name: &CStr, detail: &cs_wasm) {
 pub(super) fn render(
     cb: Vsnprintf,
     cfg: &crate::Config,
-    r: &Record,
+    r: &mut Record,
     bytes: &[u8],
     slot: &mut cs_insn,
 ) -> bool {
     let arch = cfg.arch;
-    if !matches!(arch, 7 | 10..=16) {
+    if !matches!(arch, 4 | 6 | 7 | 9..=16) {
         return false;
     }
     let mut out = Stream {
@@ -139,6 +141,9 @@ pub(super) fn render(
         callback: cb,
     };
     match arch {
+        4 => dsp::powerpc(&mut out, cfg, r, bytes, slot),
+        6 => dsp::systemz(&mut out, bytes, slot.address),
+        9 => dsp::c64x(&mut out, cfg, bytes, slot.address),
         7 | 15 => numeric::render(&mut out, cfg, r, bytes, slot.address),
         10 => m680x::render(&mut out, cfg, r),
         12 => mos::render(&mut out, cfg, r, bytes),

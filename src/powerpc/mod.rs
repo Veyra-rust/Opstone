@@ -20,6 +20,9 @@ mod ids;
 mod recipes;
 #[path = "data/writer.rs"]
 mod writer;
+mod writer_parts;
+#[doc(hidden)]
+pub use writer_parts::{BranchAlias, WriterPart};
 use classes::Helper;
 type Step = (Helper, &'static [(u8, u8, u8)]);
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -138,6 +141,7 @@ enum Atom {
     Reg(u16),
     Int(i64),
     Uint(u64),
+    Branch(u64),
     Cr {
         number: u8,
         bit: Option<&'static str>,
@@ -177,23 +181,9 @@ impl Instruction {
             match *a {
                 Atom::Text(s) => w.write_str(s)?,
                 Atom::Int(n) => number(n, w)?,
-                Atom::Uint(n) if n <= 9 => write!(w, "{n}")?,
-                Atom::Uint(n) => write!(w, "{n:#x}")?,
-                Atom::Reg(id) => {
-                    let mut s = classes::RAW_NAMES[id as usize];
-                    if syntax == Syntax::Numeric {
-                        if s.starts_with(['r', 'f', 'q', 'v']) {
-                            s = if s.as_bytes().get(1) == Some(&b's') {
-                                &s[2..]
-                            } else {
-                                &s[1..]
-                            };
-                        } else if let Some(r) = s.strip_prefix("cr") {
-                            s = if r.len() > 2 { &r[..r.len() - 2] } else { r };
-                        }
-                    }
-                    w.write_str(s)?;
-                }
+                Atom::Uint(n) | Atom::Branch(n) if n <= 9 => write!(w, "{n}")?,
+                Atom::Uint(n) | Atom::Branch(n) => write!(w, "{n:#x}")?,
+                Atom::Reg(id) => w.write_str(writer_parts::register_name(id, syntax))?,
                 Atom::Cr { number, bit: None } => write!(w, "cr{number}")?,
                 Atom::Cr {
                     number,

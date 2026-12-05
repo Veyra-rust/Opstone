@@ -64,7 +64,9 @@ jobs:
           python3 capstone-ffi/tools/check_evm.py
           python3 capstone-ffi/tools/check_wasm.py
       - name: Compare application-provided instruction formatters
-        run: python3 capstone-ffi/tools/check_printers.py
+        run: |
+          python3 capstone-ffi/tools/check_printers.py
+          python3 capstone-ffi/tools/check_dsp_callbacks.py
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records

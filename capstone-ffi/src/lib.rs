@@ -312,11 +312,11 @@ fn next(
     let rec = translate::decode(cfg, remaining, pc, &mut lock(state));
     let mut slot = empty_insn();
     slot.address = pc;
-    let (n, extra, skipped) = if let Some(rec) = rec {
+    let (n, extra, skipped) = if let Some(mut rec) = rec {
         slot.id = rec.id;
         if !heap
             .formatter()
-            .is_some_and(|cb| callback_print::render(cb, cfg, &rec, remaining, &mut slot))
+            .is_some_and(|cb| callback_print::render(cb, cfg, &mut rec, remaining, &mut slot))
         {
             ctext(&mut slot.mnemonic, &rec.mnemonic);
             ctext(&mut slot.op_str, &rec.args);

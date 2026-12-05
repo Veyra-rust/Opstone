@@ -12,6 +12,8 @@ mod ids;
 #[path = "data/tables.rs"]
 mod tables;
 use tables::{Helper, Print};
+mod writer_parts;
+pub use writer_parts::WriterPart;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SystemZ;
