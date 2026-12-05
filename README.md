@@ -2,6 +2,12 @@
 
 Opstone decodes AArch64 instructions into owned Rust records. The crate builds offline using the checked-in tables. The runtime is safe Rust with zero Cargo dependencies.
 
+Add Opstone to a Rust project from GitHub.
+
+```sh
+cargo add opstone --git https://github.com/speedyfriend433/Opstone.git
+```
+
 ```rust
 use opstone::{AArch64, Backend};
 use opstone::aarch64::{InstructionId, OperandValue, Register};
