@@ -76,9 +76,16 @@ static void release_b(void *p) {
 static const cs_opt_mem first = {allocate, zero, resize, release, vsnprintf};
 static int switch_during_print;
 static unsigned b_fragments;
+static csh rename_handle;
+static const cs_opt_mnem *pending_rename;
 static int format_b(char *dst, size_t n, const char *fmt, va_list ap) {
   ++b_fragments;
   printf(" BP");
+  if (pending_rename) {
+    const cs_opt_mnem *opt = pending_rename;
+    pending_rename = NULL;
+    assert(!cs_option(rename_handle, CS_OPT_MNEMONIC, (size_t)opt));
+  }
   if (switch_during_print) {
     switch_during_print = 0;
     assert(!cs_option(0, CS_OPT_MEM, (size_t)&first));
@@ -230,6 +237,38 @@ static void switch_hooks(unsigned arch, int during_print) {
   assert(!cs_option(0, CS_OPT_MEM, (size_t)&first));
   putchar('\n');
 }
+static void rename_during_print(int bulk) {
+  csh h = 0;
+  calls = issued = reject = 0;
+  printf("rename during print=%d", bulk);
+  const uint8_t code[] = {0xad, 0xfc, 0x7f, 0x11};
+  const cs_opt_mnem names[] = {{ARM64_INS_ADD, "hooked"},
+                               {ARM64_INS_ADD, "replacement"},
+                               {ARM64_INS_ADD, NULL}};
+  assert(!cs_open(CS_ARCH_ARM64, 0, &h));
+  rename_handle = h;
+  assert(!cs_option(0, CS_OPT_MEM, (size_t)&second));
+  for (unsigned i = 0; i < 3; ++i) {
+    cs_insn *row;
+    pending_rename = &names[i];
+    if (bulk) {
+      assert(cs_disasm(h, code, sizeof(code), 0, 1, &row) == 1);
+    } else {
+      row = cs_malloc(h);
+      const uint8_t *p = code;
+      size_t size = sizeof(code);
+      uint64_t pc = 0;
+      assert(cs_disasm_iter(h, &p, &size, &pc, row));
+    }
+    assert(!pending_rename);
+    printf(" mnemonic=%s", row->mnemonic);
+    cs_free(row, 1);
+  }
+  cs_close(&h);
+  rename_handle = 0;
+  assert(!cs_option(0, CS_OPT_MEM, (size_t)&first));
+  putchar('\n');
+}
 static void failed_resize(unsigned words, int detail, int skip) {
   const struct sample *s = &samples[CS_ARCH_ARM64];
   csh h = 0;
@@ -307,6 +346,8 @@ int main(int argc, char **argv) {
         for (int skip = 0; skip <= 1; ++skip)
           failed_resize(i ? 33 : 3, detail, skip);
     mnemonic_nodes(CS_ARCH_ARM64);
+    rename_during_print(0);
+    rename_during_print(1);
     switch_hooks(CS_ARCH_ARM64, 0);
     switch_hooks(CS_ARCH_ARM64, 1);
   }

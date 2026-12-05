@@ -59,10 +59,10 @@ struct Config {
     data_mnemonic: usize,
     callback: cs_skipdata_cb_t,
     user_data: usize,
-    mnemonic: options::Names,
 }
 struct Engine {
     _printer: Option<allocation::Block>,
+    mnemonic: Mutex<options::Names>,
     config: Mutex<Config>,
     state: Mutex<StreamState>,
     err: AtomicU32,
@@ -141,7 +141,6 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
         data_mnemonic: 0,
         callback: None,
         user_data: 0,
-        mnemonic: options::Names::default(),
     };
     lock(&ENGINES).insert(
         id,
@@ -151,6 +150,7 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
             err: AtomicU32::new(OK),
             heap,
             _printer: printer,
+            mnemonic: Mutex::default(),
             tables,
             _handle: token,
         }),
@@ -359,7 +359,9 @@ fn next(
             ctext(&mut slot.mnemonic, &rec.mnemonic);
             ctext(&mut slot.op_str, &rec.args);
         }
-        if let Some(name) = cfg.mnemonic.get(&rec.id) {
+        // The application's formatter can change this list while printing.
+        let name = lock(&h.mnemonic).get(&rec.id).cloned();
+        if let Some(name) = name {
             let table = if cfg.arch == 14 && cfg.mode & 1 != 0 {
                 Some(&translate::BPF_EXTENDED)
             } else {

@@ -74,8 +74,8 @@ impl CustomName {
 }
 
 /// Entries are appended in registration order; the stable linked list starts
-/// with the newest. Configuration snapshots share each caller-owned node.
-#[derive(Clone, Default)]
+/// with the newest. Readers retain the node while applying its spelling.
+#[derive(Default)]
 pub(super) struct Names(Vec<(u32, CustomName)>);
 impl Names {
     pub(super) fn get(&self, id: &u32) -> Option<&CustomName> {
@@ -122,12 +122,12 @@ pub(super) unsafe fn rename(h: &super::Engine, opt: Option<&super::bindings::cs_
         return super::OK;
     };
     if opt.mnemonic.is_null() {
-        let removed = lock(&h.config).mnemonic.remove(opt.id);
+        let removed = lock(&h.mnemonic).remove(opt.id);
         drop(removed);
         return super::OK;
     }
     let text = unsafe { CStr::from_ptr(opt.mnemonic) };
-    let existing = lock(&h.config).mnemonic.get(&opt.id).cloned();
+    let existing = lock(&h.mnemonic).get(&opt.id).cloned();
     if let Some(name) = existing {
         name.set(text);
         return super::OK;
@@ -137,13 +137,13 @@ pub(super) unsafe fn rename(h: &super::Engine, opt: Option<&super::bindings::cs_
         h.err.store(1, std::sync::atomic::Ordering::Relaxed);
         return 1;
     };
-    let mut cfg = lock(&h.config);
-    if let Some(existing) = cfg.mnemonic.get(&opt.id) {
+    let mut names = lock(&h.mnemonic);
+    if let Some(existing) = names.get(&opt.id) {
         existing.set(text);
-        drop(cfg);
+        drop(names);
         drop(new);
     } else {
-        cfg.mnemonic.push(opt.id, new);
+        names.push(opt.id, new);
     }
     super::OK
 }
