@@ -433,10 +433,10 @@ index a3421097b54113b04ebad7da5ccab432254336f2..df2cb409cdee4938edeb2d948285301d
              let Arg::Reg { name } = &op.arg else {
                  return None;
 diff --git a/tests/matrix.py b/tests/matrix.py
-index 8b9b02ba960ca904fd6594c6300dd286e8f53132..2538e54fd22a5b0b93397d459ace1bb5b1f8c3c3 100644
+index 8b9b02ba960ca904fd6594c6300dd286e8f53132..7768956ec8d80c4147e4fac83a37abf613a3b845 100644
 --- a/tests/matrix.py
 +++ b/tests/matrix.py
-@@ -102,6 +102,71 @@ def verify_leaf(vra, path, arch, fmt, opt):
+@@ -102,6 +102,73 @@ def verify_leaf(vra, path, arch, fmt, opt):
          assert result == (x + 3) & 0xffffffff, (arch, fmt, opt, x, result)
 
 
@@ -494,11 +494,13 @@ index 8b9b02ba960ca904fd6594c6300dd286e8f53132..2538e54fd22a5b0b93397d459ace1bb5
 +            ("assign", "sp", sp), ("return", (x + 3) & 0xffffffff)]
 +
 +
-+def verify_thumb_stack(vra, cc, root):
-+    # Saving a low register forces the narrow encoding. R11 selects Thumb-2.
-+    for name, reg in (("narrow", "r4"), ("wide", "r11")):
++def verify_stack_encodings(vra, cc, root):
++    # A C compiler may omit the frame in an ARM leaf even at -O0. Always
++    # exercise the exact A32 prologue/epilogue as well as narrow and wide Thumb.
++    for name, reg, directive in (("a32", "r11", ".arm"), ("narrow", "r4", ".thumb\n.thumb_func"),
++                                 ("wide", "r11", ".thumb\n.thumb_func")):
 +        asm, obj = root / (name + ".s"), root / (name + ".o")
-+        asm.write_text(f".syntax unified\n.thumb\n.global stack_leaf\n.thumb_func\n"
++        asm.write_text(f".syntax unified\n.global stack_leaf\n{directive}\n"
 +                       f"stack_leaf:\n push {{{reg}, lr}}\n mov {reg}, r0\n"
 +                       f" adds r0, #3\n pop {{{reg}, pc}}\n")
 +        run(cc, "-target", "armv7-unknown-linux-gnueabihf", "-c", asm, "-o", obj)
@@ -508,7 +510,7 @@ index 8b9b02ba960ca904fd6594c6300dd286e8f53132..2538e54fd22a5b0b93397d459ace1bb5
  def verify_stripped_dispatch(vra, cc, linker, root):
      obj, named, stripped = (root / name for name in ("dispatch.o", "named", "stripped"))
      for mode in ("-fPIC", "-fno-pic"):
-@@ -217,9 +282,10 @@ def main():
+@@ -217,9 +284,10 @@ def main():
          a64_memory.verify(vra, args.cc, root)
          vector_matrix.verify(vra, args.cc, root)
          # Inspect a licensed third-party object from the decoder installed for this build.
@@ -522,17 +524,19 @@ index 8b9b02ba960ca904fd6594c6300dd286e8f53132..2538e54fd22a5b0b93397d459ace1bb5
              members = run("ar", "t", archive).decode().splitlines()
              member = next(m for m in members if Path(m).name in ("cs.o", "cs.c.o"))
              obj = root / "capstone.o"
-@@ -236,10 +302,13 @@ def main():
+@@ -236,10 +304,15 @@ def main():
                  header = inspect(vra, "info", path)["header"]
                  assert (header["format"], header["arch"]) == (fmt, arch), header
                  verify_leaf(vra, path, arch, fmt, opt)
 +                if arch == "arm32" and opt == 0:
-+                    verify_arm_stack(vra, path, "add_three", "r11")
++                    listing = inspect(vra, "disasm", path, "--function", "add_three")["instructions"]
++                    if listing[0]["mnemonic"] == "push" and listing[0]["arguments"] == "{r11, lr}":
++                        verify_arm_stack(vra, path, "add_three", "r11")
                  assert inspect(vra, "strings", path, "--filter", "Veyra portable")
                  assert inspect(vra, "relocations", path)
                  objects[triple] = path
 -        print("16 cross-compiled objects, 96 source/IR value comparisons passed")
-+        verify_thumb_stack(vra, args.cc, root)
++        verify_stack_encodings(vra, args.cc, root)
 +        print("16 cross-compiled objects, 96 source/IR value comparisons and ARM/Thumb stack effects passed")
          macho = root / "metadata.o"
          run(args.cc, "-target", "arm64-apple-macos11", "-c", ROOT / "tests/fixtures/metadata.m", "-o", macho)
