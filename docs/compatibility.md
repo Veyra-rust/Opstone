@@ -18,7 +18,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 7 | XCore | Default, big endian | Implemented |
 | 8 | M68K | 68000/010/020/030/040/060, big endian | Missing |
 | 9 | TMS320C64x | Little/big endian | Implemented. [Corpus and detail settings](tms320c64x.md) |
-| 10 | M680X | 6301, 6309, 6800/01/05/08/09, 6811, CPU12, HCS08 | Missing |
+| 10 | M680X | 6301, 6309, 6800/01/05/08/09, 6811, CPU12, HCS08 | Implemented. [Modes, corpus and timings](m680x.md) |
 | 11 | EVM | Default | Implemented |
 | 12 | MOS65XX | 6502, 65C02, W65C02, 65816 including long M/X | Implemented |
 | 13 | WebAssembly | Default | Implemented. [Scope and verification](wasm.md) |

@@ -6,6 +6,7 @@ pub mod aarch64;
 pub mod arm;
 pub mod bpf;
 pub mod evm;
+pub mod m680x;
 pub mod mips;
 pub mod mos65xx;
 pub mod riscv;

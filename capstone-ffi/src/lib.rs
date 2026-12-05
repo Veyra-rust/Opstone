@@ -8,6 +8,7 @@ mod callback_print;
 mod bindings;
 mod bpf;
 mod evm;
+mod m680x;
 mod mips;
 mod mos;
 mod names;
@@ -185,6 +186,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         1 | 3 if cfg.arch == 13 => OPTION,
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 5 => OK,
+        1 if cfg.arch == 10 => OK,
         1 if matches!(cfg.arch, 0 | 1 | 7 | 11 | 14 | 15)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
@@ -197,6 +199,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             cfg.detail = value != 0;
             OK
         }
+        3 if cfg.arch == 10 && value & !0x7fe == 0 => OK,
         3 if cfg.arch == 11 || (cfg.arch == 7 && value & !0x8000_0000 == 0) => OK,
         3 if cfg.arch == 2 && value & !0x8000_00fc == 0 => {
             cfg.mode = value as u32 | if value & 64 != 0 { 4 } else { 0 };
@@ -527,7 +530,7 @@ pub unsafe extern "C" fn cs_regs_access(
         return DETAIL;
     }
     info(h, p, |arch, d| {
-        if !matches!(arch, 0 | 1 | 3 | 14) {
+        if !matches!(arch, 0 | 1 | 3 | 10 | 14) {
             if let Some(engine) = engine(h) {
                 engine.err.store(ARCH, Ordering::Relaxed);
             }
@@ -552,6 +555,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             2 => d.mips.op_count,
             5 => d.sparc.op_count,
             7 => d.xcore.op_count,
+            10 => d.m680x.op_count,
             11 => 0,
             14 => d.bpf.op_count,
             15 => d.riscv.op_count,
@@ -566,6 +570,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 2 => d.mips.operands.get(i).map(|o| o.type_),
                 5 => d.sparc.operands.get(i).map(|o| o.type_),
                 7 => d.xcore.operands.get(i).map(|o| o.type_),
+                10 => d.m680x.operands.get(i).map(|o| o.type_),
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
                 14 => d.bpf.operands.get(i).map(|o| o.type_),
                 15 => d.riscv.operands.get(i).map(|o| o.type_),

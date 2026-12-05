@@ -1,6 +1,6 @@
 # Opstone
 
-Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 family, EVM bytecode, WebAssembly, classic and extended BPF, RISC-V, XCore and MIPS. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
+Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 and M680X families, EVM bytecode, WebAssembly, classic and extended BPF, RISC-V, XCore and MIPS. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
 [Implementation status and roadmap](Progress.md)
 
@@ -20,6 +20,7 @@ cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 | x86-64 | `X86::new(x86::Mode::X64)` |
 | BPF | `bpf::Bpf::new(bpf::Mode::Extended, Endian::Little)` or `Mode::Classic`. Both byte orders are supported. |
 | MIPS32, MIPS64 and microMIPS | `mips::Mips::new(mode, endian)` |
+| M680X | `m680x::M680x::new(m680x::Cpu::M6809)`. Select the CPU profile for the input. |
 | XCore | `xcore::XCore` |
 | RV32/RV64 with optional compressed instructions | `riscv::RiscV` |
 | WebAssembly (Capstone 5.0.9 instruction set) | `wasm::Wasm` |
