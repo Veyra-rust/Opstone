@@ -9,6 +9,7 @@ pub mod evm;
 pub mod mips;
 pub mod mos65xx;
 pub mod riscv;
+pub mod sparc;
 mod tablegen;
 pub mod wasm;
 pub mod x86;

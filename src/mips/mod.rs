@@ -1,4 +1,5 @@
 //! MIPS and microMIPS as implemented by the stable Capstone 5.0.9 decoder.
+use crate::tablegen::legacy::{number, Cond, Raw};
 use crate::{tablegen, Backend, DecodeError, Endian, InstructionSize};
 use std::fmt::{self, Write};
 #[path = "data/classes.rs"]
@@ -96,24 +97,7 @@ pub enum Operand {
     Immediate(i64),
     Memory { base: Register, displacement: i64 },
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Raw {
-    Reg(u16),
-    Imm(i64),
-}
 impl Raw {
-    fn reg(self) -> Option<u16> {
-        match self {
-            Self::Reg(r) => Some(r),
-            _ => None,
-        }
-    }
-    fn imm(self) -> Option<i64> {
-        match self {
-            Self::Imm(n) => Some(n),
-            _ => None,
-        }
-    }
     fn public(self) -> Operand {
         match self {
             Self::Reg(r) => Operand::Register(public(r)),
@@ -129,38 +113,6 @@ impl Raw {
 }
 fn public(r: u16) -> Register {
     Register(classes::PUBLIC_REG.get(r as usize).copied().unwrap_or(0))
-}
-fn number(n: i64, w: &mut impl Write) -> fmt::Result {
-    if n.unsigned_abs() < 10 {
-        write!(w, "{n}")
-    } else {
-        if n < 0 {
-            w.write_char('-')?;
-        }
-        write!(w, "{:#x}", n.unsigned_abs())
-    }
-}
-#[derive(Debug, Eq, PartialEq)]
-enum Cond {
-    Count(u8),
-    IsReg(u8),
-    IsImm(u8),
-    Reg(u8, u16),
-    Imm(u8, i64),
-    Class(u8, &'static [u16]),
-}
-impl Cond {
-    fn matches(&self, r: &[Raw]) -> bool {
-        let at = |i: u8| r.get(i as usize).copied();
-        match *self {
-            Self::Count(n) => r.len() == usize::from(n),
-            Self::IsReg(i) => at(i).and_then(Raw::reg).is_some(),
-            Self::IsImm(i) => at(i).and_then(Raw::imm).is_some(),
-            Self::Reg(i, v) => at(i) == Some(Raw::Reg(v)),
-            Self::Imm(i, v) => at(i) == Some(Raw::Imm(v)),
-            Self::Class(i, c) => at(i).and_then(Raw::reg).is_some_and(|v| c.contains(&v)),
-        }
-    }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Piece {

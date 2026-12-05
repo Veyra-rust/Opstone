@@ -33,6 +33,8 @@ derive from the same release. Its XCore backend credits Nguyen Anh Quynh
 The MIPS and microMIPS decision, operand and assembly tables adapt Capstone
 5.0.9 and LLVM under the University of Illinois/NCSA license. Its MIPS
 backend credits Nguyen Anh Quynh (2013–2015) and Dang Hoang Vu (2013).
+The SPARC decision tables and mappings adapt the stable backend by Nguyen Anh
+Quynh and LLVM under the University of Illinois/NCSA license.
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

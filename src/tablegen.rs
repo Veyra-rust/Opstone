@@ -1,5 +1,7 @@
 //! Interpreter for the LLVM disassembler bytecode shared by the Arm and RISC-V backends.
 //! Tables and jump destinations are validated during generation.
+pub(crate) mod legacy;
+
 struct Cursor<'a> {
     code: &'a [u8],
     pos: usize,

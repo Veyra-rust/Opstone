@@ -100,6 +100,9 @@ pub(crate) static MOS: Names = Names::new(MOS_INSN, MOS_REG, MOS_GROUP);
 #[path = "mips_names.rs"]
 mod mips_names;
 static MIPS: Names = Names::new(mips_names::INS, mips_names::REG, mips_names::GRP);
+#[path = "sparc_names.rs"]
+mod sparc_names;
+static SPARC: Names = Names::new(sparc_names::INS, sparc_names::REG, sparc_names::GRP);
 #[path = "riscv_names.rs"]
 mod riscv_names;
 static RISCV: Names = Names::new(riscv_names::INS, riscv_names::REG, riscv_names::GRP);
@@ -122,6 +125,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         1 => Some(&A64),
         2 => Some(&MIPS),
         3 => Some(&X86),
+        5 => Some(&SPARC),
         7 => Some(&XCORE),
         11 => Some(&EVM),
         12 => Some(&MOS),
@@ -137,6 +141,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         1 => mode & !0x8000_0000 == 0,
         2 => mode & !0x8000_00fc == 0,
         3 => mode & !14 == 0,
+        5 => mode & !0x8000_0010 == 0,
         7 => mode & !0x8000_0000 == 0,
         11 | 13 => mode == 0,
         12 => mode & !0x6e == 0,
@@ -717,6 +722,7 @@ pub fn decode(
         13 => crate::wasm::decode(bytes, pc),
         14 => crate::bpf::decode(bytes, pc, mode, endian),
         2 => crate::mips::decode(bytes, pc, mode, endian),
+        5 => crate::sparc::decode(bytes, pc, mode),
         15 => crate::riscv::decode(bytes, pc, mode),
         _ => None,
     }?;
