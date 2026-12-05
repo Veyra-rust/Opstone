@@ -57,7 +57,7 @@ Two seeded runs also matched acceptance and text on 40,960 instruction windows. 
 | Performance · x86 decoding | Profile operand decoding and register-access construction on x86. On the Apple M4 compiler corpus, x86-64 delivered 4.93 million instructions/s end to end against Capstone’s 5.59 million. | Publish before-and-after decode, format and end-to-end medians on the same corpus and settings. Repeat the opcode and seeded-input comparisons after each optimization. |
 | Stable architecture coverage | Broaden per-family comparisons on ARM, ARM64 and x86. | Compare the stable C records by field and publish a witness or source-backed account for each remaining instruction family. |
 
-The priority order is a proposal. A new measurement should name the Opstone and Capstone commits, update both ARM fixture rows from the same run, and link the report that supports the change. [Verification commands](docs/verification.md) · [Multi-mode benchmarks](docs/multimode-results.md#release-throughput)
+The priority order is a proposal. A new measurement should name the Opstone and Capstone commits, update both ARM fixture rows from the same run, and link the report that supports the change. [Verification commands](docs/verification.md) · [Multi-mode benchmarks](docs/multimode-results.md#release-throughput) · [BPF, RISC-V and EVM benchmarks](docs/portable-benchmarks.md)
 
 ## Standalone replacement work
 

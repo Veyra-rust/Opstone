@@ -285,6 +285,32 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         "tricore" => run!(opstone::tricore::TriCore(opstone::tricore::Profile::Tc162)),
         "xcore" => run!(opstone::xcore::XCore),
         "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),
+        "bpfel" | "cbpf" => {
+            let mode = if mode == "bpfel" {
+                opstone::bpf::Mode::Extended
+            } else {
+                opstone::bpf::Mode::Classic
+            };
+            bench(path, rounds, opstone::bpf::Bpf::new(mode, Endian::Little), |i| {
+                (
+                    usize::from(i.id.0) + i.operands.len(),
+                    usize::from(i.implicit_read().is_some()) + usize::from(i.implicit_write().is_some()),
+                )
+            })
+        }
+        "rv32c" | "rv64c" => {
+            let mode = if mode == "rv32c" {
+                opstone::riscv::Mode::Rv32
+            } else {
+                opstone::riscv::Mode::Rv64
+            };
+            bench(path, rounds, opstone::riscv::RiscV::new(mode, true), |i| {
+                (
+                    usize::from(i.id.0) + i.operands.len(),
+                    i.implicit_reads().count() + i.implicit_writes().count(),
+                )
+            })
+        }
         "evm" => bench(path, rounds, opstone::evm::Evm, |i| {
             (usize::from(i.id.0) + usize::from(i.push_immediate().is_some()), 0)
         }),
