@@ -94,6 +94,9 @@ static A64: Names = Names::new(ARM64_INSN, ARM64_REG, ARM64_GROUP);
 #[allow(dead_code)]
 pub(crate) static MOS: Names = Names::new(MOS_INSN, MOS_REG, MOS_GROUP);
 static WASM: Names = Names::new(WASM_INSN, WASM_REG, WASM_GROUP);
+#[path = "riscv_names.rs"]
+mod riscv_names;
+static RISCV: Names = Names::new(riscv_names::INS, riscv_names::REG, riscv_names::GRP);
 #[path = "bpf_names.rs"]
 mod bpf_names;
 static BPF_CLASSIC: Names = Names::new(
@@ -114,6 +117,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         12 => Some(&MOS),
         13 => Some(&WASM),
         14 => Some(&BPF_CLASSIC),
+        15 => Some(&RISCV),
         _ => None,
     }
 }
@@ -125,6 +129,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         11 | 13 => mode == 0,
         12 => mode & !0x6e == 0,
         14 => mode & !0x8000_0001 == 0,
+        15 => mode & !7 == 0,
         _ => false,
     }
 }
@@ -771,6 +776,7 @@ pub fn decode(
         12 => crate::mos::decode(bytes, pc, mode, syntax),
         13 => crate::wasm::decode(bytes, pc),
         14 => crate::bpf::decode(bytes, pc, mode, endian),
+        15 => crate::riscv::decode(bytes, pc, mode),
         _ => None,
     }?;
     let table = match arch {

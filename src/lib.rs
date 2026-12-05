@@ -7,6 +7,7 @@ pub mod arm;
 pub mod bpf;
 pub mod evm;
 pub mod mos65xx;
+pub mod riscv;
 mod tablegen;
 pub mod wasm;
 pub mod x86;

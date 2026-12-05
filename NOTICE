@@ -24,6 +24,9 @@ The WebAssembly opcode names, allocation and operand/group conventions derive
 from the same release. Its WebAssembly backend credits Spike and xwings (2019).
 The classic and extended BPF decoder and name mappings adapt Capstone
 5.0.9's BPF backend by david942j <david942j@gmail.com> (2019).
+The RISC-V tables and mappings adapt the stable backend by Rodrigo Cortes
+Porto and Shawn Chang (HardenedLinux, 2018) and LLVM under the University of
+Illinois/NCSA license.
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

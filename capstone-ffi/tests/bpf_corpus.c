@@ -78,56 +78,11 @@ static void record(csh h, const cs_insn *i) {
       printf("%u,", d->bpf.operands[j].access);
   }
 }
+#include "stream_corpus.h"
+
 int main(void) {
-  csh handles[4];
-  cs_insn *slots[4];
-  for (unsigned m = 0; m < 4; ++m) {
-    cs_mode mode =
-        (m & 1 ? CS_MODE_BPF_EXTENDED : 0) | (m & 2 ? CS_MODE_BIG_ENDIAN : 0);
-    if (cs_open(CS_ARCH_BPF, mode, &handles[m]))
-      return EXIT_FAILURE;
-    if (cs_option(handles[m], CS_OPT_DETAIL, CS_OPT_ON))
-      return EXIT_FAILURE;
-    if (!(slots[m] = cs_malloc(handles[m])))
-      return EXIT_FAILURE;
-  }
-  uint8_t query[36];
-  while (fread(query, 1, sizeof query, stdin) == sizeof query) {
-    unsigned m = query[0], flags = query[1];
-    size_t length = query[2];
-    if (m >= 4 || length > 32)
-      return EXIT_FAILURE;
-    const uint8_t *data = query + 4, *next = data;
-    size_t remaining = length, limit = (flags & 2) ? 0 : 1, count = 0;
-    uint64_t pc = query[3] ? UINT64_MAX - 7 : 0x1000;
-    if (cs_option(handles[m], CS_OPT_SKIPDATA,
-                  flags & 4 ? CS_OPT_ON : CS_OPT_OFF))
-      return EXIT_FAILURE;
-    if (flags & 1) {
-      while ((!limit || count < limit) &&
-             cs_disasm_iter(handles[m], &next, &remaining, &pc, slots[m])) {
-        if (count++)
-          putchar(';');
-        record(handles[m], slots[m]);
-      }
-    } else {
-      cs_insn *all = NULL;
-      count = cs_disasm(handles[m], data, length, pc, limit, &all);
-      for (size_t j = 0; j < count; ++j) {
-        if (j)
-          putchar(';');
-        record(handles[m], &all[j]);
-        remaining -= all[j].size;
-        pc += all[j].size;
-      }
-      if (count)
-        cs_free(all, count);
-    }
-    printf("#%zu,%zu,%" PRIx64 "\n", count, remaining, pc);
-  }
-  for (unsigned m = 0; m < 4; ++m) {
-    cs_free(slots[m], 1);
-    cs_close(&handles[m]);
-  }
-  return ferror(stdin) ? EXIT_FAILURE : EXIT_SUCCESS;
+  const cs_mode modes[] = {CS_MODE_BPF_CLASSIC, CS_MODE_BPF_EXTENDED,
+                           CS_MODE_BIG_ENDIAN,
+                           CS_MODE_BIG_ENDIAN | CS_MODE_BPF_EXTENDED};
+  return run_stream_corpus(CS_ARCH_BPF, modes, 4, record);
 }
