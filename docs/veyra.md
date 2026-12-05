@@ -1,6 +1,6 @@
 # Veyra native integration
 
-The production patch applies to Veyra `8ae61009c88d12d9f318e5f8310e10ce94d1613e`. It pins public Opstone `c9a7507754681b9ecfea0cf63585596555b61788` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
+The production patch applies to Veyra `8ae61009c88d12d9f318e5f8310e10ce94d1613e`. It pins public Opstone `70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
 
 ## Consumer compatibility
 
@@ -29,4 +29,4 @@ python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine pinned --core
 
 To reproduce the original failure, apply the patch, replace `src/decode/native_modes.rs` with the output of `git -C /path/to/Opstone show 2866841:tools/modes/veyra/native_modes.rs`, build and run `python3 tests/matrix.py --vra target/release/vra --require-linked`. The first failing check is the opaque A32 push.
 
-At Opstone `5c532b0c26f468841fd53d069d8dd0c6dd1fc266`, Linux CI passed the linked compiler matrix and the clean-host package check. The job built the package, checked that both the Ubuntu 24.04 container’s package list and dynamic loader cache contained no Capstone, and exercised all six modes and the fixture plugin from the archive. The job artifacts include the release archive, checksum and linked-library listing. [Successful CI job and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47475040005) · [Workflow](../.github/workflows/veyra.yml)
+At Opstone `70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1`, Linux CI passed the linked compiler matrix and the clean-host package check. The job built the package, checked that both the Ubuntu 24.04 container’s package list and dynamic loader cache contained no Capstone, and exercised all six modes and the fixture plugin from the archive. The job artifacts include the release archive, checksum and linked-library listing. [Successful CI job and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47476253672) · [Workflow](../.github/workflows/veyra.yml)
