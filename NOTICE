@@ -18,6 +18,8 @@ The MOS65XX opcode tables, instruction descriptors and public numeric IDs
 derive from Capstone 5.0.9, commit 022575848782a4801fd150fdbc927effcbca0864.
 Its MOS65XX backend credits Sebastian Macke (2018). Opstone adapted the
 address, operand, register-effect and formatting logic to native Rust.
+The EVM opcode names, stack effects, fee schedule and groups derive from
+the same release. Its EVM backend credits Nguyen Anh Quynh (2018).
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/
