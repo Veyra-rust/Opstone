@@ -1,6 +1,6 @@
 # Veyra native integration
 
-The production patch applies to Veyra `38a82e069d0944972fc50a6dfb44048b99b2a413`. It pins public Opstone `6355cc3a6d04994c77e37b24037eadda077ebd25` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
+The production patch applies to Veyra `38a82e069d0944972fc50a6dfb44048b99b2a413`. It pins public Opstone `bf4396d5cbf291bc15d1a086bc84ae3538e85355` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
 
 ## Consumer compatibility
 
@@ -16,9 +16,9 @@ The compiler tests evaluate unoptimized IR with distinct stack, saved-register a
 
 ## Verification
 
-On Veyra `38a82e069d0944972fc50a6dfb44048b99b2a413` with the production Opstone pin `6355cc3a6d04994c77e37b24037eadda077ebd25`, the macOS arm64 run passed 42 Rust tests, the full linked compiler matrix, ARM/Thumb interworking, the Mach-O suite and the local CoreVideo regression. The compiler matrix covered 16 cross-compiled objects and 96 source/IR value comparisons, including the ARM stack regression. The archived CLI passed the six-mode and plugin checks. Its executable linked only system libraries. The tested macOS package SHA-256 was `61dc6ee219e6e5011b6f75cb94e28075bfefdb2e5713e3a78704ff3eb975ee10`.
+On Veyra `38a82e069d0944972fc50a6dfb44048b99b2a413` with the earlier Opstone pin `6355cc3a6d04994c77e37b24037eadda077ebd25`, the macOS arm64 run passed 42 Rust tests, the full linked compiler matrix, ARM/Thumb interworking, the Mach-O suite and the local CoreVideo regression. The compiler matrix covered 16 cross-compiled objects and 96 source/IR value comparisons, including the ARM stack regression. The archived CLI passed the six-mode and plugin checks. Its executable linked only system libraries. The tested macOS package SHA-256 was `61dc6ee219e6e5011b6f75cb94e28075bfefdb2e5713e3a78704ff3eb975ee10`.
 
-On Ubuntu, the production pin and Opstone `7f1268d` each passed the compiler and package jobs. Both jobs exercised the packaged binary on a clean host with Capstone absent. Each job retains the archive, checksum and linked-library listing. [Production pin](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466/job/145573982439) · [Opstone checkout](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466/job/145573982175)
+On Ubuntu, Opstone `6355cc3` and `7f1268d` each passed the compiler and package jobs. Both jobs exercised the packaged binary on a clean host with Capstone absent. Each job retains the archive, checksum and linked-library listing. [Production pin](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466/job/145573982439) · [Opstone checkout](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466/job/145573982175)
 
 At the original Veyra regression revision `8ae61009c88d12d9f318e5f8310e10ce94d1613e`, the macOS arm64 run passed 42 Rust tests, the full linked compiler matrix, ARM/Thumb interworking, the Mach-O suite and the local CoreVideo symbol/IR regression. The package smoke test unpacked the release archive, exercised all six modes and loaded the fixture plugin. Its executable linked system libraries including SQLite. The library listing and symbol table contained no Capstone library or decoder entry point. The development host had Capstone 5 installed for reference checks.
 

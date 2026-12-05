@@ -13,7 +13,7 @@ index 57110241c6cac35b9ad012fe13c3b04241fc222b..36afc74c0639e09f50cff2d55062815f
        - run: cargo clippy --locked --all-targets -- -D warnings
        - run: cargo test --locked
 diff --git a/Cargo.lock b/Cargo.lock
-index 64baeaf8e91067845bf09477983ebf8cdba88665..7926ab37cf0a011570ef5453aebc67eea085ac52 100644
+index 64baeaf8e91067845bf09477983ebf8cdba88665..1aee410909b9fc7fff36c66b73337fcff2d12771 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -448,7 +448,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
@@ -21,12 +21,12 @@ index 64baeaf8e91067845bf09477983ebf8cdba88665..7926ab37cf0a011570ef5453aebc67ee
  name = "opstone"
  version = "0.1.0"
 -source = "git+https://github.com/speedyfriend433/Opstone.git?rev=06ea3a14d01f4258398bde6412cc8be6e5085265#06ea3a14d01f4258398bde6412cc8be6e5085265"
-+source = "git+https://github.com/Veyra-rust/Opstone.git?rev=6355cc3a6d04994c77e37b24037eadda077ebd25#6355cc3a6d04994c77e37b24037eadda077ebd25"
++source = "git+https://github.com/Veyra-rust/Opstone.git?rev=bf4396d5cbf291bc15d1a086bc84ae3538e85355#bf4396d5cbf291bc15d1a086bc84ae3538e85355"
 
  [[package]]
  name = "pdb2"
 diff --git a/Cargo.toml b/Cargo.toml
-index 962596382be612e5e030d20066bdbd7931f4497a..c6deaab5c46df1c482f3753638c7d1acc0a62e0b 100644
+index 962596382be612e5e030d20066bdbd7931f4497a..9d37ae7f301fa4cc08c388025144ae5fc69fd5b9 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -12,7 +12,7 @@ name = "vra"
@@ -43,7 +43,7 @@ index 962596382be612e5e030d20066bdbd7931f4497a..c6deaab5c46df1c482f3753638c7d1ac
  ruzstd = "0.9"
  addr2line = { version = "0.27", default-features = false }
 -opstone = { git = "https://github.com/speedyfriend433/Opstone.git", rev = "06ea3a14d01f4258398bde6412cc8be6e5085265", version = "0.1.0" }
-+opstone = { git = "https://github.com/Veyra-rust/Opstone.git", rev = "6355cc3a6d04994c77e37b24037eadda077ebd25", version = "0.1.0" }
++opstone = { git = "https://github.com/Veyra-rust/Opstone.git", rev = "bf4396d5cbf291bc15d1a086bc84ae3538e85355", version = "0.1.0" }
 
  [profile.release]
  lto = "thin"

@@ -45,7 +45,7 @@ Two seeded runs also matched acceptance and text on 40,960 instruction windows. 
 
 ## Veyra integration
 
-**Veyra-ready for all six modes.** The production patch targets Veyra `38a82e0` and pins Opstone `6355cc3`. This pair passed all 42 Rust tests, the linked compiler matrix, ARM/Thumb interworking, Mach-O and the local macOS CoreVideo regression. Ubuntu CI built and tested the patch twice, once with the production pin and once with Opstone `7f1268d`. Each job unpacked the release in a clean container with Capstone absent and exercised ARM64, ARM64e, x86, x86-64, ARM32 and Thumb. Adoption in Veyra remains a separate downstream change. [Patch and commands](docs/veyra.md) · [Both CI jobs and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466)
+**Veyra-ready for all six modes.** The production patch targets Veyra `38a82e0` and pins Opstone `bf4396d`. The earlier pin `6355cc3` passed all 42 Rust tests, the linked compiler matrix, ARM/Thumb interworking, Mach-O and the local macOS CoreVideo regression. Ubuntu CI built and tested the patch twice, once with the production pin and once with Opstone `7f1268d`. Each job unpacked the release in a clean container with Capstone absent and exercised ARM64, ARM64e, x86, x86-64, ARM32 and Thumb. Adoption in Veyra remains a separate downstream change. [Patch and commands](docs/veyra.md) · [Both CI jobs and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466)
 
 ## Proposed milestones
 
