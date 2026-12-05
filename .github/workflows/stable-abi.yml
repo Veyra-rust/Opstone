@@ -80,7 +80,7 @@ jobs:
           python3 capstone-ffi/tools/check_printers.py
           python3 capstone-ffi/tools/check_dsp_callbacks.py
           python3 capstone-ffi/tools/check_arm64_callbacks.py --allocations
-          python3 capstone-ffi/tools/check_arm_printers.py
+          python3 capstone-ffi/tools/check_arm_printers.py --require-records
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records
@@ -101,6 +101,7 @@ jobs:
         run: python3 capstone-ffi/tools/check_powerpc.py
       - name: Compare ARM and Thumb status, text and operand detail
         run: |
+          python3 capstone-ffi/tools/check_arm_selectors.py
           python3 capstone-ffi/tools/check_arm_sweep.py
           python3 capstone-ffi/tools/check_arm_sweep.py --seed 0x51a32 --random-count 16384 --output target/stable-abi/arm-holdout
       - name: Compare stable ARM64 encoding and detail
@@ -126,6 +127,9 @@ jobs:
             target/stable-abi/arm-printer-sweep/summary.json
             target/stable-abi/arm-printer-sweep/mismatches.jsonl
             target/stable-abi/dsp-controls/summary.json
+            target/stable-abi/arm-selectors/summary.json
+            target/stable-abi/arm-selectors/id-coverage.json
+            target/stable-abi/arm-selectors/mismatches.jsonl
             target/stable-abi/arm-sweep/summary.json
             target/stable-abi/arm-sweep/mismatches.jsonl
             target/stable-abi/arm-holdout/summary.json

@@ -36,10 +36,22 @@ fn operand(kind: u32, access: u8) -> cs_arm_op {
 }
 
 pub(super) fn prepare(r: &mut Record, mode: u32, bytes: &[u8], unsigned: bool) {
+    let arm = unsafe { &mut r.detail.__bindgen_anon_1.arm };
+    if arm.cps_mode != 0 && arm.cps_flag == 0 && r.args.starts_with("none") {
+        arm.cps_flag = 16;
+    }
     let Some(w) = word(mode, bytes).filter(|_| r.size == 4) else {
         return;
     };
     let thumb = mode & 16 != 0;
+    if thumb && w == 0xf3de8f00 {
+        // The printed ERET alias retains t2SUBS_PC_LR's public SUBS ID.
+        r.id = ARM.id("subs").unwrap();
+    }
+    if thumb && w & 0xffff_f000 == 0xf83f_f000 && r.mnemonic.starts_with("pldw") {
+        r.mnemonic = r.mnemonic.replacen("pldw", "pld", 1);
+        r.id = ARM.id("pld").unwrap();
+    }
     let arm = unsafe { &mut r.detail.__bindgen_anon_1.arm };
     let pc = ARM.reg(Some("pc"));
     if matches!(r.mnemonic.as_str(), "ssbb" | "pssbb") {
@@ -116,6 +128,18 @@ pub(super) fn prepare(r: &mut Record, mode: u32, bytes: &[u8], unsigned: bool) {
         let scalar = r.mnemonic.starts_with("ldr")
             || r.mnemonic.starts_with("str")
             || r.mnemonic.starts_with("pl");
+        if !thumb && r.mnemonic.starts_with("pli") && mem.index == 0 && w & 0x0280_0fff == 0 {
+            r.args = r.args.replace(", #0]", ", #-0]");
+        }
+        if thumb
+            && scalar
+            && mem.base == pc
+            && mem.index == 0
+            && w & (1 << 23) != 0
+            && w & 0xfff == 0
+        {
+            r.args = r.args.replace("[pc]", "[pc, #0]");
+        }
         if r.mnemonic.starts_with("rfe") {
             let base = mem.base;
             op.type_ = ARM_OP_REG;
@@ -183,6 +207,10 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
     {
         r.group(147);
         let d = unsafe { &mut r.detail.__bindgen_anon_1.arm };
+        if d.op_count == 3 && d.operands[2].type_ == ARM_OP_REG {
+            d.operands[1].shift.type_ = 0;
+            d.operands[1].shift.value = 0;
+        }
         if d.op_count == 3 && d.operands[2].type_ == ARM_OP_IMM {
             let v = unsafe { d.operands[2].__bindgen_anon_1.imm };
             d.operands[1].shift.type_ = match name {
@@ -204,6 +232,13 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             r.group(g);
         }
     }
+    if thumb
+        && w & 0xfe0f_0000 == 0xf80f_0000
+        && matches!(name, "ldr" | "ldrb" | "ldrh" | "ldrsb" | "ldrsh" | "pld")
+    {
+        r.detail.groups_count = 0;
+        r.group(152);
+    }
     let d = unsafe { &mut r.detail.__bindgen_anon_1.arm };
     if thumb
         && matches!(name, "ldr" | "ldrb" | "ldrh" | "ldrsb" | "ldrsh")
@@ -222,7 +257,27 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
     if name.starts_with("aes") || name.starts_with("sha") {
         d.vector_size = 0;
     }
-    if name == "vcmpe" {
+    if name == "vcvt" {
+        if let Some((prefix, v)) = r.args.rsplit_once(", #").and_then(|(p, n)| {
+            n.parse::<u32>()
+                .ok()
+                .filter(|n| *n > i32::MAX as u32)
+                .map(|v| (p, v))
+        }) {
+            r.args = format!("{prefix}, #{v:#x}");
+        }
+    }
+    if matches!(name, "vmovx" | "vins") {
+        d.vector_data = 0;
+    }
+    if name == "tbh" && d.op_count == 1 {
+        d.operands[0].__bindgen_anon_1.mem.lshift = 1;
+    }
+    if !thumb && w & 0x0fff_ffff == 0x01a0_f00e && d.op_count == 2 {
+        d.operands[0].access = 2;
+        d.operands[1].access = 1;
+    }
+    if matches!(name, "vcmp" | "vcmpe") {
         d.update_flags = false;
     }
     if name == "uadd8" {

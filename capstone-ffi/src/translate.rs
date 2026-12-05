@@ -304,7 +304,7 @@ fn arm_record(
             if mode & (32 | 64) != 0 {
                 let mut candidate_state = before;
                 let other = engine.with_mclass(false).with_v8(false);
-                if let Ok(i) = other.decode_next(bytes, pc, &mut candidate_state) {
+                if let Ok(i) = other.decode_capstone5_with_state(bytes, pc, &mut candidate_state) {
                     let name = i.id.name()?;
                     let cp = i.operands.iter().find_map(|op| match op.value {
                         arm::OperandValue::PImmediate(n) => Some(n),

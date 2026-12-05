@@ -856,7 +856,7 @@ impl Arm {
                     } else {
                         (h, second)
                     };
-                    match thumb2::decode(ctx, h, second, vector_slot)
+                    let decoded = thumb2::decode(ctx, h, second, vector_slot)
                         .or_else(|e| softfail::retry(ctx, w, vector_slot, e))
                         .or_else(|e| {
                             if capstone5 {
@@ -864,7 +864,12 @@ impl Arm {
                             } else {
                                 Err(e)
                             }
-                        }) {
+                        });
+                    match if capstone5 {
+                        capstone5::wide(ctx, w, decoded)
+                    } else {
+                        decoded
+                    } {
                         Err(DecodeError::Unsupported { .. }) if !simd::thumb_allocated(ctx, w) => {
                             Err(ctx.invalid())
                         }
