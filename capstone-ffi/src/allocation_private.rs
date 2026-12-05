@@ -120,7 +120,8 @@ impl Drop for Tables {
             if slot.is_some() {
                 drop(slot.take());
             } else {
-                unsafe { (self.free)(ptr::null_mut()) }
+                let free = super::active_free(Some(self.free)).unwrap_or(self.free);
+                unsafe { free(ptr::null_mut()) }
             }
         }
     }

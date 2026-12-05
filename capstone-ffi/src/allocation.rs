@@ -1,4 +1,4 @@
-//! Own C-visible allocations with the allocator selected when each was created.
+//! Own C-visible allocations and dispatch installed C hooks process-wide.
 //! Decoder and formatter internals continue using Rust allocation.
 use super::{
     bindings::{cs_detail, cs_insn},
@@ -59,6 +59,12 @@ enum Request {
 #[derive(Clone, Copy)]
 pub(super) struct Heap(Option<Hooks>);
 impl Heap {
+    // The public API installs a complete allocator before opening handles.
+    // A replacement table can wrap the same allocator with different hooks.
+    fn hooks(self) -> Option<Hooks> {
+        self.0.and_then(|_| *lock(&HOOKS))
+    }
+
     /// Copy a stable printer string into its application-owned temporary buffer.
     pub(super) fn printer_string(
         self,
@@ -79,17 +85,16 @@ impl Heap {
         Some(block)
     }
     pub(super) fn formatter(self) -> Option<Vsnprintf> {
-        self.0.and_then(|h| h.vsnprintf)
+        self.hooks().and_then(|h| h.vsnprintf)
     }
     pub(super) fn format_skipdata(self, output: &mut [c_char], bytes: &[u8]) {
-        let callback = self.0.and_then(|hooks| hooks.vsnprintf);
         let mut pos = 0;
         for (index, &byte) in bytes.iter().enumerate() {
             let dst = &mut output[pos..];
             let Some(capacity) = dst.len().checked_sub(1) else {
                 break;
             };
-            if let Some(callback) = callback {
+            if let Some(callback) = self.formatter() {
                 let format = if index == 0 { c"0x%02x" } else { c", 0x%02x" };
                 // uint8_t promotes to int at the C variadic boundary.
                 let written = unsafe {
@@ -152,8 +157,9 @@ impl Heap {
             return None;
         }
         // The installed callbacks implement malloc/calloc's size and alignment contract.
+        let hooks = self.hooks();
         let p = unsafe {
-            match (self.0, method) {
+            match (hooks, method) {
                 (Some(h), Request::Handle) => (h.calloc?)(count, size_of::<T>()).cast(),
                 (Some(h), Request::RowArray) => (h.calloc?)(size_of::<T>(), count).cast(),
                 (Some(h), Request::Uninitialized) => (h.malloc?)(layout.size()).cast(),
@@ -167,13 +173,13 @@ impl Heap {
         Some(Block {
             address: p as usize,
             layout,
-            free: self.0.and_then(|h| h.free),
+            free: hooks.and_then(|h| h.free),
         })
     }
     fn resize(&self, block: &mut Block, count: usize) -> Option<()> {
         let layout = Layout::array::<cs_insn>(count).ok()?;
         let p = unsafe {
-            match self.0 {
+            match self.hooks() {
                 Some(h) => (h.realloc?)(block.address as *mut c_void, layout.size()).cast(),
                 None => realloc(block.address as *mut u8, block.layout, layout.size()),
             }
@@ -202,12 +208,15 @@ pub(super) struct Block {
     layout: Layout,
     free: Option<Free>,
 }
+fn active_free(original: Option<Free>) -> Option<Free> {
+    original.map(|fallback| lock(&HOOKS).and_then(|h| h.free).unwrap_or(fallback))
+}
 impl Drop for Block {
     fn drop(&mut self) {
         // The block is uniquely owned. The C API requires clients to release
         // it via cs_free or cs_close and keeps the associated callback alive.
         unsafe {
-            match self.free {
+            match active_free(self.free) {
                 Some(f) => f(self.address as *mut c_void),
                 None => dealloc(self.address as *mut u8, self.layout),
             }
@@ -338,7 +347,7 @@ pub(super) fn release(p: *mut cs_insn) {
         for slot in &mut owner.details {
             if slot.is_some() {
                 drop(slot.take());
-            } else if let Some(free) = owner.slots.free {
+            } else if let Some(free) = active_free(owner.slots.free) {
                 unsafe { free(ptr::null_mut()) }
             }
         }

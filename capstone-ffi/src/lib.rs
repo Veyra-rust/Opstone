@@ -59,7 +59,7 @@ struct Config {
     data_mnemonic: usize,
     callback: cs_skipdata_cb_t,
     user_data: usize,
-    mnemonic: HashMap<u32, options::CustomName>,
+    mnemonic: options::Names,
 }
 struct Engine {
     _printer: Option<allocation::Block>,
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
         data_mnemonic: 0,
         callback: None,
         user_data: 0,
-        mnemonic: HashMap::new(),
+        mnemonic: options::Names::default(),
     };
     lock(&ENGINES).insert(
         id,
@@ -160,14 +160,16 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
 }
 #[no_mangle]
 pub unsafe extern "C" fn cs_close(handle: *mut usize) -> u32 {
-    let Some(handle) = handle.as_mut() else {
-        return CSH;
-    };
-    let removed = lock(&ENGINES).remove(handle);
-    if removed.is_none() {
+    if handle.is_null() {
         return CSH;
     }
-    *handle = 0;
+    let id = unsafe { handle.read() };
+    let removed = lock(&ENGINES).remove(&id);
+    let Some(engine) = removed else {
+        return CSH;
+    };
+    drop(engine);
+    unsafe { handle.write(0) };
     OK
 }
 #[no_mangle]

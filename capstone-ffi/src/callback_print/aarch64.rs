@@ -292,7 +292,7 @@ fn vector_list(out: &mut Stream, s: &str) {
     if lanes.is_empty() {
         unsafe {
             call_format(
-                out.callback,
+                out.current_formatter(),
                 fmt.as_mut_ptr(),
                 32,
                 c".%c".as_ptr(),
@@ -306,7 +306,7 @@ fn vector_list(out: &mut Stream, s: &str) {
             .unwrap_or(0);
         unsafe {
             call_format(
-                out.callback,
+                out.current_formatter(),
                 fmt.as_mut_ptr(),
                 32,
                 c".%u%c".as_ptr(),
@@ -344,7 +344,7 @@ fn system_register(out: &mut Stream, s: &str) {
         let mut scratch = [0 as c_char; 128];
         unsafe {
             call_format(
-                out.callback,
+                out.current_formatter(),
                 scratch.as_mut_ptr(),
                 128,
                 c"s%s_%s_c%s_c%s_%s".as_ptr(),

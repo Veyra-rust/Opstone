@@ -22,13 +22,20 @@ impl Stream {
         self.buf[self.len] = 0;
     }
 
+    fn current_formatter(&self) -> Vsnprintf {
+        self.heap.formatter().unwrap_or(self.callback)
+    }
     fn output(&mut self, mut write: impl FnMut(Vsnprintf, *mut c_char, usize) -> i32) {
         // SStream_concat passes one byte less than the remaining array length.
         let capacity = self.buf.len() - 1 - self.len;
         if capacity == 0 {
             return;
         }
-        let n = write(self.callback, self.buf[self.len..].as_mut_ptr(), capacity);
+        let n = write(
+            self.current_formatter(),
+            self.buf[self.len..].as_mut_ptr(),
+            capacity,
+        );
         if let Ok(n) = usize::try_from(n) {
             self.len += (capacity - 1).min(n);
         }

@@ -10,6 +10,7 @@
 
 static void *live[32];
 static unsigned calls, reject, issued;
+static const csh *closing;
 static unsigned id(const void *p) {
   if (!p)
     return 0;
@@ -49,9 +50,41 @@ static void *resize(void *p, size_t n) {
 static void release(void *p) {
   unsigned i = id(p);
   printf(" F%u", i);
+  if (closing)
+    printf("/live=%u", *closing != 0);
   live[i] = NULL;
   free(p);
 }
+/* Both hook tables use the same C allocator. Prefixes identify the table
+ * consulted for each operation after replacement. */
+static void *allocate_b(size_t n) {
+  printf(" B");
+  return allocate(n);
+}
+static void *zero_b(size_t n, size_t s) {
+  printf(" B");
+  return zero(n, s);
+}
+static void *resize_b(void *p, size_t n) {
+  printf(" B");
+  return resize(p, n);
+}
+static void release_b(void *p) {
+  printf(" B");
+  release(p);
+}
+static const cs_opt_mem first = {allocate, zero, resize, release, vsnprintf};
+static int switch_during_print;
+static int format_b(char *dst, size_t n, const char *fmt, va_list ap) {
+  printf(" BP");
+  if (switch_during_print) {
+    switch_during_print = 0;
+    assert(!cs_option(0, CS_OPT_MEM, (size_t)&first));
+  }
+  return vsnprintf(dst, n, fmt, ap);
+}
+static const cs_opt_mem second = {allocate_b, zero_b, resize_b, release_b,
+                                  format_b};
 static unsigned supported(void) {
   unsigned mask = 0;
   for (int a = 0; a < CS_ARCH_MAX; ++a)
@@ -141,6 +174,55 @@ static void bpf_failure(void) {
   cs_close(&h);
   putchar('\n');
 }
+static void mnemonic_nodes(unsigned arch) {
+  csh h = 0;
+  calls = issued = reject = 0;
+  printf("mnemonic nodes");
+  assert(!cs_open((cs_arch)arch, (cs_mode)samples[arch].mode, &h));
+  const cs_opt_mnem names[] = {{4, "first"},   {9, "second"}, {12, "third"},
+                               {4, "changed"}, {9, NULL},     {21, "last"}};
+  for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i)
+    assert(!cs_option(h, CS_OPT_MNEMONIC, (size_t)&names[i]));
+  closing = &h;
+  assert(!cs_close(&h));
+  closing = NULL;
+  assert(!h);
+  putchar('\n');
+}
+
+static void switch_hooks(unsigned arch, int during_print) {
+  csh h = 0;
+  calls = issued = reject = 0;
+  printf("switch=%u/%d", arch, during_print);
+  const struct sample *s = &samples[arch];
+  assert(!cs_open((cs_arch)arch, (cs_mode)s->mode, &h));
+  cs_insn *old = cs_malloc(h);
+  assert(old);
+  assert(!cs_option(0, CS_OPT_MEM, (size_t)&second));
+  const uint8_t *p = s->bytes;
+  size_t size = s->len;
+  uint64_t pc = 0;
+  switch_during_print = during_print;
+  assert(cs_disasm_iter(h, &p, &size, &pc, old));
+  assert(!switch_during_print);
+  printf(" iter=%s", old->mnemonic);
+  cs_free(old, 1);
+  uint8_t code[40 * 8];
+  for (unsigned i = 0; i < 40; ++i)
+    memcpy(code + i * s->len, s->bytes, s->len);
+  cs_insn *rows = NULL;
+  size_t n = cs_disasm(h, code, 40 * s->len, 0, 0, &rows);
+  assert(n == 40);
+  assert(!cs_option(h, CS_OPT_MEM, (size_t)&first));
+  cs_free(rows, n);
+  assert(!cs_option(0, CS_OPT_MEM, (size_t)&second));
+  closing = &h;
+  assert(!cs_close(&h));
+  closing = NULL;
+  assert(!h);
+  assert(!cs_option(0, CS_OPT_MEM, (size_t)&first));
+  putchar('\n');
+}
 static void probe(unsigned arch, unsigned mode, unsigned fail) {
   csh h = 77;
   calls = issued = 0;
@@ -162,8 +244,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   unsigned mask = argc > 1 ? (unsigned)strtoul(argv[1], NULL, 0) : supported();
-  const cs_opt_mem mem = {allocate, zero, resize, release, vsnprintf};
-  assert(cs_option(0, CS_OPT_MEM, (size_t)&mem) == CS_ERR_OK);
+  assert(cs_option(0, CS_OPT_MEM, (size_t)&first) == CS_ERR_OK);
   for (unsigned a = 0; a < CS_ARCH_MAX; ++a)
     if (mask & (1u << a)) {
       unsigned mode = a == CS_ARCH_M680X ? CS_MODE_M680X_6800 : 0;
@@ -185,5 +266,12 @@ int main(int argc, char **argv) {
       if (a == CS_ARCH_BPF)
         bpf_failure();
     }
+  if (mask & (1u << CS_ARCH_ARM64)) {
+    mnemonic_nodes(CS_ARCH_ARM64);
+    switch_hooks(CS_ARCH_ARM64, 0);
+    switch_hooks(CS_ARCH_ARM64, 1);
+  }
+  if (mask & (1u << CS_ARCH_X86))
+    switch_hooks(CS_ARCH_X86, 0);
   return 0;
 }
