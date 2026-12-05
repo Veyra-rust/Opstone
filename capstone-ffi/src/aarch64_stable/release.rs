@@ -40,6 +40,11 @@ fn spelling(code: u32, sve: bool) -> Option<String> {
         )
     })
 }
+/// These HINT immediates gained additional mnemonic aliases after 5.0.9.
+pub(super) fn plain_hint(op: &str, word: u32) -> bool {
+    op == "HINT" && matches!((word >> 5) & 127, 19 | 22 | 39 | 40)
+}
+
 pub(super) fn finish(r: &mut Record, i: &a64::Instruction, op: &str, w: u32, recipe: u8) {
     let d = unsafe { &mut r.detail.__bindgen_anon_1.arm64 };
     let m = r.mnemonic.as_str();
@@ -55,12 +60,17 @@ pub(super) fn finish(r: &mut Record, i: &a64::Instruction, op: &str, w: u32, rec
             drop_op(d, 0);
         }
     }
-    if op == "HINT" && w >> 5 & 127 == 40 {
+    if matches!(m, "bti" | "psb") {
+        // The 5.0.9 custom alias printer adds the spelling to SStream only.
+        d.op_count = 0;
+    }
+    if plain_hint(op, w) {
+        let selector = (w >> 5) & 127;
         r.mnemonic = "hint".to_string();
         r.id = A64.id("hint").unwrap();
-        r.args = "#0x28".to_string();
+        r.args = format!("#{selector:#x}");
         d.op_count = 1;
-        d.operands[0] = raw_op(ARM64_OP_IMM, 40);
+        d.operands[0] = raw_op(ARM64_OP_IMM, selector);
         return;
     }
     if m == "st64b" || m == "ld64b" || matches!(m, "st64bv" | "st64bv0") {

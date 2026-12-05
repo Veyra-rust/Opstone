@@ -14,7 +14,7 @@ from check_arm64 import cases, random_words
 from stream_corpus import ROOT, WORK
 
 
-def words(quick):
+def fixtures():
     for path in sorted((WORK / "upstream/suite/MC/AArch64").glob("*.cs")):
         lines = path.read_text().splitlines()
         for row, line in enumerate(lines[1:]):
@@ -25,6 +25,10 @@ def words(quick):
             )
             assert len(data) == 4
             yield "fixtures", row % 2, int.from_bytes(data, "little")
+
+
+def words(quick):
+    yield from fixtures()
     for label, m, _, w in cases(quick=quick):
         yield label, m, w
 

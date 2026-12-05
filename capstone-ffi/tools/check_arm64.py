@@ -108,7 +108,7 @@ def cases(quick=False):
             yield "validation", n % 4, 32 * ((n >> 2) & 1), hold.getrandbits(32)
 
 
-def compare(args):
+def compare(args, items=None):
     args.output.mkdir(parents=True, exist_ok=True)
     binaries = []
     for engine, lib in (("reference", args.reference), ("rust", args.rust)):
@@ -129,9 +129,10 @@ def compare(args):
             check=True,
         )
         binaries.append(executable)
-    items = list(
-        cases(args.quick) if args.seed is None else random_words(args.seed, args.count)
-    )
+    if items is None:
+        items = list(
+            cases(args.quick) if args.seed is None else random_words(args.seed, args.count)
+        )
     wire = b"".join(
         bytes([m, flags | ((idx >> 3) & 1), 4, m >> 1])
         + w.to_bytes(4, "big" if m % 2 else "little")

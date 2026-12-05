@@ -105,7 +105,9 @@ jobs:
           python3 capstone-ffi/tools/check_arm_sweep.py
           python3 capstone-ffi/tools/check_arm_sweep.py --seed 0x51a32 --random-count 16384 --output target/stable-abi/arm-holdout
       - name: Compare stable ARM64 encoding and detail
-        run: python3 capstone-ffi/tools/check_arm64.py
+        run: |
+          python3 capstone-ffi/tools/check_arm64.py
+          python3 capstone-ffi/tools/check_arm64_ids.py
       - name: Compare SystemZ instruction widths and public records
         run: python3 capstone-ffi/tools/check_systemz.py
       - name: Compare Motorola 68000-68060 records

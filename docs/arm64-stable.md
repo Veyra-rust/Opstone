@@ -41,6 +41,28 @@ python3 capstone-ffi/tools/differential.py --arch AArch64 --strict --opposite-en
 
 The expanded check writes field-level counts and mismatch rows under `target/stable-abi/arm64-expanded`. Its `--quick` option runs 29,728 queries for a shorter local check.
 
+## Public instruction IDs
+
+The 5.0.9 header declares 1,288 nonzero instruction IDs before `ARM64_INS_ENDING`. The two compiled C clients agreed on all 1,290 `cs_insn_name` queries, including INVALID and ENDING. The release can actually return 1,265 distinct IDs. Each has a matching full-record witness. The inventory checks the release mapping, generated alias programs and handwritten printer assignments for each declaration.
+
+| Disposition | Count | Release behavior |
+| --- | ---: | --- |
+| Returned ID | 1,265 | Exact public records for at least one encoding per ID |
+| No public ID producer | 16 | ASRV, CMLO, CMLS, CMPP, FACLE, FACLT, LSLV, LSRV, MOVA, MOVN, MOVZ, RORV, SXTL, SXTL2, UXTL and UXTL2 appear in the header but have no public mapping or alias assignment. For example, the register-shift encodings map to ASR, LSL, LSR and ROR. |
+| Always replaced by a generated alias | 4 | All 16 CPY forms and eight INS forms select MOV. All three FCPY forms and three FDUP forms select FMOV. Their alias programs accept the register classes the decoder supplies and impose no immediate-value or register-equality condition. |
+| Always replaced by a handwritten alias | 2 | The SBFM/UBFM branch in `AArch64InstPrinter.c` returns an extension, shift, insertion or extraction alias for every accepted immediate pair. |
+| Rejected by the release decoder | 1 | The three STGP forms reach `DecodePairLdStInstruction`. Its transfer-class switch in `AArch64Disassembler.c` has no STGP case and returns failure. |
+
+BFC is a separate spelling with no public enum entry. The release prints `bfc` with the BFM ID. Named HINT aliases include PSB and BTI. Their printed options add no structured operand in 5.0.9. Immediates 19, 22, 39 and 40 retain the HINT name.
+
+The inventory ran 42,650 discovery requests, including 21,490 selector witnesses, 4,400 fixtures, all 128 HINT keys, all 16,384 immediate combinations for the four SBFM/UBFM widths and operations, and 45 STGP controls. It then replayed one accepted word per assignable ID through both byte orders, both immediate-sign options, the bulk and iterator APIs, and two PCs. All 20,240 replay records matched. This establishes a positive witness for every assignable ID. Operand combinations beyond the listed controls and arbitrary instruction streams remain outside these measurements.
+
+```sh
+python3 capstone-ffi/tools/check_arm64_ids.py
+```
+
+The checker writes an ID-sorted `witnesses.json` with the encoded word and complete public fields, a source disposition in `id-coverage.json`, and field-level mismatch reports in `target/stable-abi/arm64-ids`.
+
 ## Custom formatting callback
 
 When a C client installs `cs_opt_mem.vsnprintf`, the ARM64 adapter uses the release's canonical and alias printer programs to distinguish literal text from formatted fragments. It replays the promoted arguments and accounts for replacement text when computing the next capacity. Typed vector lists and generic system register names also format into private buffers with capacities 32 and 128. The generator evaluates the pinned writer once per opcode, interns its helper and literal sequences, and packs the programs into a 97,802-byte table.

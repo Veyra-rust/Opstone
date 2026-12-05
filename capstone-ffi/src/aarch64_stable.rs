@@ -50,7 +50,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
     // Resolved below using the stable prefetch/hint names. Later revisions assign new aliases.
     let adjusted = if ordinary_prefetch {
         word & !31
-    } else if stable == "HINT" && word >> 5 & 127 == 40 {
+    } else if release::plain_hint(stable, word) {
         word & !(127 << 5) | 6 << 5
     } else {
         word

@@ -67,7 +67,17 @@ static void record(csh h, const cs_insn *i) {
   }
 }
 #include "stream_corpus.h"
-int main(void) {
+int main(int argc, char **argv) {
+  if (argc == 2 && strcmp(argv[1], "--names") == 0) {
+    csh h;
+    if (cs_open(CS_ARCH_ARM64, 0, &h) != CS_ERR_OK)
+      return 1;
+    for (unsigned id = 0; id <= ARM64_INS_ENDING; ++id) {
+      const char *name = cs_insn_name(h, id);
+      printf("%u %s\n", id, name ? name : "-");
+    }
+    return cs_close(&h) != CS_ERR_OK;
+  }
   const cs_mode modes[] = {0, CS_MODE_BIG_ENDIAN, 0, CS_MODE_BIG_ENDIAN};
   return run_stream_corpus(CS_ARCH_ARM64, modes, 4, record);
 }
