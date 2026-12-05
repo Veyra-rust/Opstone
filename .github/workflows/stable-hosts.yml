@@ -38,5 +38,5 @@ jobs:
           name: host-clients-${{ matrix.target }}
           path: |
             target/hosts/*/summary.json
-            target/hosts/*/inventory/*.json*
+            target/hosts/*/inventory-results/*.json*
             target/hosts/*/run/*/*.out

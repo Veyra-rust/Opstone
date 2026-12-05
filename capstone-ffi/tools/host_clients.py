@@ -107,6 +107,6 @@ inventory = "inventory.exe" if win else "inventory"
 subprocess.run([
     sys.executable, ROOT / "capstone-ffi/tools/inventory.py", "--clients",
     out / "run/reference" / inventory, out / "run/rust" / inventory,
-    "--output", out / "inventory",
+    "--output", out / "inventory-results",
 ], check=True)
 (out/"summary.json").write_text(json.dumps({"target":args.target,"reference":PIN,"clients":results},indent=2)+"\n")
