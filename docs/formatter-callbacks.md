@@ -49,7 +49,7 @@ The C adapter uses the selected 5.0.9 opcode's assembly-printer recipe to forwar
 
 On arm64 macOS, all 182,112 requests from the release ARM MC suite matched, including 90,240 calls to the registered formatter. The cases exercise both byte orders, register-name syntaxes, detail settings, bulk and iterator calls, and substitutions of different lengths.
 
-A separate four-way comparison runs both libraries with their stock formatter and with a registered callback. After the stable selector and operand fixes, all 598,900 requests matched, including 506,512 accepted inputs. The corpus uses the release fixtures, selector inputs and 12,000 seeded windows per mode. The comparison checks ID, size, mnemonic, operand text, calls and callback arguments. [ARM record and instruction ID coverage](arm-stable.md)
+A separate four-way comparison runs both libraries with their stock formatter and with a registered callback. After the stable selector and operand fixes, all 598,900 requests matched, including 506,512 accepted inputs. The corpus uses the release fixtures, selector inputs and 12,000 seeded windows per mode. The expanded 60,000-window-per-mode run matched all 2,134,900 requests with allocation and formatter tracing enabled. The comparison checks ID, size, mnemonic, operand text, calls and callback arguments. [ARM record and instruction ID coverage](arm-stable.md)
 
 ```sh
 python3 tools/stable/gen_arm_printer.py /path/to/capstone --check

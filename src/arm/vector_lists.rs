@@ -64,6 +64,12 @@ pub(super) fn vfp(c: Ctx, w: u32) -> Option<Instruction> {
         |p| simd::feature(c, p),
         |op, _, _| id(op),
     )?;
+    // VSCCLRM uses a space interpreted as a load-multiple from PC in 5.0.9.
+    let id = if c.capstone5 && id == Id::VSCCLRM {
+        Id::VLDMIA
+    } else {
+        id
+    };
     let d = w & (1 << 8) != 0;
     let idx = ((w >> 12) & 15) as u8;
     let extension = ((w >> 22) & 1) as u8;

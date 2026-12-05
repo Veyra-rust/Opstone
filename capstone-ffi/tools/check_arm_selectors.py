@@ -22,6 +22,19 @@ def controls():
                     for profile in PROFILES:
                         yield profile, base | rot << 20 | ext | registers
     for profile in PROFILES:
+        # Later floating-point and M-profile extensions overlap released
+        # coprocessor, scalar and register-list encodings.
+        for base in (0xfe13e8d1, 0xfe55b899, 0xed59efd5, 0xedd5cfd3, 0xecdf9a82,
+                     0xfe050fc7, 0xee1aae4b, 0xee3f1f6e):
+            for varying in (0, 1, 7, 0x1020, 0x20000):
+                yield profile, base ^ varying
+        if profile & 16:
+            for shift in (0, 1, 2, 3):
+                for word in (0xf1bd0600, 0xf11d0600, 0xf0b00500):
+                    yield profile, word | shift << 12
+            for source in (0, 13, 15):
+                for high in (0, 0x8000):
+                    yield profile, 0xea5d1370 | source | high
         for w in (0xfe896d2c, 0xfe896d0c, 0xfe800d0f, 0xfc50cc64, 0xfc50cc24, 0xfc50cc44):
             yield profile, w
         if profile & 16:

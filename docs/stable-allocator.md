@@ -42,7 +42,7 @@ The ARM writer allocates its hint-alias mnemonic and creates a register-access c
 
 The 17-architecture corpus matched all 10,286,488 requests, including 16,441,917 allocator calls and 11,488,648 formatter calls. The separate ARM64 corpus above covers the eighteenth architecture. WebAssembly contributed 133,120 matching requests, including 183,028 allocator and 98,088 formatter calls on complete and partial memory operands. [Partial offsets and reproduction](wasm.md)
 
-A separate fresh-handle ARM32 sweep matched all 598,900 stock records and allocator/formatter traces. At 60,000 seeded windows per mode it matched 2,134,828 of 2,134,900 stock records. The remaining 72 comparisons comprise 60 decode decisions and 12 instruction records across 18 distinct inputs and four option settings. Every agreeing stock record had a matching allocator and formatter trace. Both corpora include rejection behavior. The runner writes disagreements to `mismatches.jsonl`.
+A separate fresh-handle ARM32 sweep matched all 2,134,900 stock records and allocator/formatter traces at 60,000 seeded windows per mode. The release accepted 1,836,976 requests. The corpus includes rejected inputs, and the runner writes disagreements to `mismatches.jsonl`. [ARM record coverage and reproduction commands](arm-stable.md)
 
 ```sh
 python3 capstone-ffi/tools/check_printers.py --allocations

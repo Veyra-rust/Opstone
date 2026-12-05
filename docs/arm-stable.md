@@ -10,7 +10,7 @@ A C client links separately to the release archive and to Opstone. It runs each 
 | --- | ---: | ---: | ---: |
 | Seed `0x503200`, 2,048 windows per profile and byte order, plus focused cases | 122,944 | 112,208 | 122,944 |
 | Seed `0x51a32`, 16,384 windows per profile and byte order, plus the same focused cases | 581,696 | 511,920 | 581,696 |
-| Release ARM/Thumb selector witnesses, fixtures and boundary controls | 263,108 | 197,480 | 263,108 |
+| Release ARM/Thumb selector witnesses, fixtures and boundary controls | 264,676 | 198,424 | 264,676 |
 
 Each run tests A32 and Thumb with all combinations of the M-class and v8 mode flags in each byte order. Addresses include 0x1000 and UINT64_MAX−7. The focused cases cover A32 status-register masks, rotations and register sources, every 8-bit Thumb M-class status selector, IT blocks, shifted-register encodings, HLT and SETPAN, and zero- to three-byte input with skip-data on and off. The independent uniform windows also exercise rejected inputs. The default run reaches 168 public instruction IDs and the larger run reaches 286.
 
@@ -20,11 +20,11 @@ All 5,691 official ARM fixtures also compare independently at their original add
 
 ## Instruction ID coverage
 
-The release declares 471 nonzero instruction IDs before `ARM_INS_ENDING`. Its generated instruction map and explicit printer assignments reference 449 distinct IDs. The C oracle emitted all 449 on this corpus. For each ID the checker saves an input, profile, address, and byte-for-byte matching public record witness. The A32 subset had 111,924 accepted requests out of 134,580. Thumb had 85,556 out of 128,528. Endian comparisons reverse each Thumb halfword independently.
+The release declares 471 nonzero instruction IDs before `ARM_INS_ENDING`. Its generated instruction map and explicit printer assignments reference 449 distinct IDs. The C oracle emitted all 449 on this corpus. For each ID the checker saves an input, profile, address, and byte-for-byte matching public record witness. The A32 subset had 112,284 accepted requests out of 135,220. Thumb had 86,140 out of 129,456. Endian comparisons reverse each Thumb halfword independently.
 
 The 22 declaration-only IDs are ADDW, CSDB, DFB, ESB, FADDD, FADDS, FCMPZD, FCMPZS, FMDLR, FSUBD, FSUBS, MOVW, NEG, NOP, SEV, SEVL, SUBW, VACLE, VACLT, WFE, WFI and YIELD. For example, `esb.w` and `nop` report HINT. ID coverage establishes at least one exact encoding per assignable public ID. Other bit combinations, profile combinations and multi-instruction stream histories extend beyond the sampled cases.
 
-The separate printer check compared 598,900 requests across normal and custom formatting, syntax choices, and both C disassembly APIs. Both libraries decoded 506,512 requests, with identical public text and callback traces throughout.
+The expanded printer check compared 2,134,900 requests through a fresh handle for each setting. Both libraries accepted 1,836,976. All records and allocator and formatter traces matched across normal and custom formatting, syntax choices and both C APIs. The 60,000-word-per-mode sweep exposed 18 earlier disagreements in coprocessor/M-profile overlaps and zero-valued replicated Thumb immediates. The public-record controls also vary nearby registers, list counts, shifts, profile flags and byte order.
 
 ## Reproduce
 
@@ -34,7 +34,7 @@ Run from the Opstone root with a C compiler, Python and Rust. The two libraries 
 sh capstone-ffi/tools/prepare-reference.sh /Volumes/owc/capstone
 cargo build --locked --offline --release --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
 python3 capstone-ffi/tools/check_arm_selectors.py
-python3 capstone-ffi/tools/check_arm_printers.py --require-records
+python3 capstone-ffi/tools/check_arm_printers.py --allocations --require-records --random-count 60000
 python3 capstone-ffi/tools/check_arm_sweep.py
 python3 capstone-ffi/tools/check_arm_sweep.py --seed 0x51a32 --random-count 16384 --output target/stable-abi/arm-holdout
 python3 capstone-ffi/tools/differential.py --arch ARM --strict

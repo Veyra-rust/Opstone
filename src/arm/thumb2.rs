@@ -2,12 +2,12 @@ use super::*;
 fn imm12(a: u32, b: u32) -> u32 {
     ((a & 0x400) << 1) | ((b >> 4) & 0x700) | (b & 255)
 }
-fn expanded(v: u32) -> Option<u32> {
+fn expanded(v: u32, capstone5: bool) -> Option<u32> {
     let byte = v & 255;
     if v >> 10 != 0 {
         return Some((128 | (v & 127)).rotate_right(v >> 7));
     }
-    if byte == 0 && v >> 8 != 0 {
+    if !capstone5 && byte == 0 && v >> 8 != 0 {
         return None;
     }
     Some(match v >> 8 {
@@ -38,16 +38,18 @@ pub(super) fn decode(
     {
         return result.map(|i| i.resolve(false));
     }
-    if let Some(i) = mve::status_memory(vfp_ctx, w) {
-        return Ok(i.resolve(false));
-    }
-    if c.mclass {
-        if let Some(i) = simd::mve(c, (a << 16) | b) {
-            return i.map(|i| i.resolve(false));
+    if !c.capstone5 {
+        if let Some(i) = mve::status_memory(vfp_ctx, w) {
+            return Ok(i.resolve(false));
         }
-    }
-    if let Some(result) = mve::loops(c, (a << 16) | b) {
-        return result.map(|i| i.resolve(false));
+        if c.mclass {
+            if let Some(i) = simd::mve(c, (a << 16) | b) {
+                return i.map(|i| i.resolve(false));
+            }
+        }
+        if let Some(result) = mve::loops(c, (a << 16) | b) {
+            return result.map(|i| i.resolve(false));
+        }
     }
     if let Some(i) = mclass::system_register(c, w) {
         return i.map(|i| i.resolve(false));
@@ -161,7 +163,7 @@ pub(super) fn decode(
         let code = (a >> 5) & 15;
         let s = a & 16 != 0;
         let mut rhs = if immediate {
-            imm(expanded(imm12(a, b)).ok_or_else(|| c.invalid())?)
+            imm(expanded(imm12(a, b), c.capstone5).ok_or_else(|| c.invalid())?)
         } else {
             reg(rm, RD)
         };

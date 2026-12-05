@@ -80,7 +80,7 @@ jobs:
           python3 capstone-ffi/tools/check_printers.py --allocations
           python3 capstone-ffi/tools/check_dsp_callbacks.py
           python3 capstone-ffi/tools/check_arm64_callbacks.py --allocations
-          python3 capstone-ffi/tools/check_arm_printers.py --allocations --require-records
+          python3 capstone-ffi/tools/check_arm_printers.py --allocations --require-records --random-count 60000
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records

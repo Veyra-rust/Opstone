@@ -669,6 +669,7 @@ fn shifted(kind: u32, n: u32) -> Option<Shift> {
 }
 #[derive(Clone, Copy)]
 struct Ctx {
+    capstone5: bool,
     address: u64,
     size: u8,
     mode: Mode,
@@ -810,6 +811,7 @@ impl Arm {
                     address,
                     size: 4,
                     mode: self.mode,
+                    capstone5,
                     mclass: self.mclass,
                     v8: self.v8,
                     cc: (cc < 14).then_some(cc),
@@ -843,6 +845,7 @@ impl Arm {
                     address,
                     size: if wide { 4 } else { 2 },
                     mode: self.mode,
+                    capstone5,
                     mclass: self.mclass,
                     v8: self.v8,
                     cc: (it != 0).then_some(it >> 4),

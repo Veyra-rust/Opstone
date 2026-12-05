@@ -1,6 +1,11 @@
 //! Encoding differences in the 5.0.9 ARM decoder.
 use super::*;
 
+fn assigned_to_coprocessor(word: u32, id: Id) -> bool {
+    word & 0xff00_0f10 == 0xfe00_0d00 && matches!(id, Id::VSUDOT | Id::VUSDOT)
+        || word & 0xff00_0f10 == 0xfe00_0810 && matches!(id, Id::VFMAL | Id::VFMSL)
+}
+
 pub(super) fn a32(
     ctx: Ctx,
     word: u32,
@@ -33,7 +38,7 @@ pub(super) fn a32(
         return Ok(ctx.instruction(id, name, ops).resolve(false));
     }
     let i = decoded.or_else(|err| coprocessor_transfer(ctx, word).ok_or(err))?;
-    if word & 0xff00_0f10 == 0xfe00_0d00 && matches!(i.id, Id::VSUDOT | Id::VUSDOT) {
+    if assigned_to_coprocessor(word, i.id) {
         return if ctx.v8 {
             Err(ctx.invalid())
         } else {
@@ -219,10 +224,9 @@ pub(super) fn wide(
             return Ok(i);
         }
     }
-    if w & 0xff00_0f10 == 0xfe00_0d00
-        && decoded
-            .as_ref()
-            .is_ok_and(|i| matches!(i.id, Id::VSUDOT | Id::VUSDOT))
+    if decoded
+        .as_ref()
+        .is_ok_and(|i| assigned_to_coprocessor(w, i.id))
     {
         return if ctx.v8 {
             thumb_fallback(ctx, w)
