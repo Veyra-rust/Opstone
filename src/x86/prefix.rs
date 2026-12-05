@@ -42,7 +42,9 @@ pub(super) fn apply(ins: &mut Instruction, e: &Encoding, id: Id) {
     } else {
         transactional
     };
-    let repeat_byte = if e.stable && transactional {
+    // With a final LOCK prefix the release prints the saved transactional hint.
+    // With a final REP prefix on memory XCHG it prints the most recent REP byte.
+    let repeat_byte = if e.stable && transactional && e.lock {
         e.stable_xacquire
     } else {
         e.repeat

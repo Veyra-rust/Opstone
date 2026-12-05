@@ -25,6 +25,14 @@ jobs:
         run: sh capstone-ffi/tools/prepare-reference.sh target/capstone-git
       - name: Build Opstone's static and shared libraries offline
         run: cargo build --release --offline --locked --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
+      - name: Compare the defined stable x86 records across all three modes and syntaxes
+        run: |
+          cmake -S target/stable-abi/upstream -B target/x86-record-zero \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-ftrivial-auto-var-init=zero \
+            -DBUILD_SHARED_LIBS=OFF -DCAPSTONE_ARCHITECTURE_DEFAULT=OFF -DCAPSTONE_X86_SUPPORT=ON \
+            -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF
+          cmake --build target/x86-record-zero --parallel 3
+          python3 capstone-ffi/tools/check_x86_records.py
       - name: Check SuperH and M68K operand generators
         run: |
           python3 -m venv target/sh-gen-env
@@ -132,6 +140,9 @@ jobs:
             target/stable-abi/sparc/summary.json
             target/stable-abi/xcore/summary.json
             target/stable-abi/riscv/summary.json
+            target/stable-abi/x86-expanded/witnesses.json
+            target/stable-abi/x86-expanded/summary.json
+            target/stable-abi/x86-expanded/mismatches.jsonl
             target/stable-abi/bpf/summary.json
             target/stable-abi/clients/*.diff
             target/stable-abi/clients/summary.json

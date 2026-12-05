@@ -13,18 +13,19 @@ pub(super) unsafe fn registers(arch: u32, d: &cs_detail) -> (Vec<u16>, Vec<u16>)
         .copied()
         .take(d.regs_write_count as usize)
         .collect();
-    let mut account = |access: u8, reg: u32| {
+    let mut add = |access: u8, reg: u32, repeat_read: bool| {
         if reg == 0 || reg > u32::from(u16::MAX) {
             return;
         }
         let r = reg as u16;
-        if access & 1 != 0 && reads.len() < 64 && !reads.contains(&r) {
+        if access & 1 != 0 && reads.len() < 64 && (repeat_read || !reads.contains(&r)) {
             reads.push(r);
         }
         if access & 2 != 0 && writes.len() < 64 && !writes.contains(&r) {
             writes.push(r);
         }
     };
+    let mut account = |access, reg| add(access, reg, false);
     let u = &d.__bindgen_anon_1;
     match arch {
         0 => {
@@ -56,12 +57,14 @@ pub(super) unsafe fn registers(arch: u32, d: &cs_detail) -> (Vec<u16>, Vec<u16>)
         3 => {
             for op in u.x86.operands.iter().take(usize::from(u.x86.op_count)) {
                 match op.type_ {
-                    X86_OP_REG => account(op.access, op.__bindgen_anon_1.reg),
+                    X86_OP_REG => add(op.access, op.__bindgen_anon_1.reg, false),
                     X86_OP_MEM => {
                         let m = op.__bindgen_anon_1.mem;
-                        account(1, m.segment);
-                        account(1, m.base);
-                        account(1, m.index);
+                        // The 5.0.9 x86 helper appends an explicit segment for each memory
+                        // operand, including a repeated ES on a string instruction.
+                        add(1, m.segment, true);
+                        add(1, m.base, false);
+                        add(1, m.index, false);
                     }
                     _ => {}
                 }

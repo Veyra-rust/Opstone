@@ -124,6 +124,9 @@ pub(super) fn decode(
         // pointers. Use zero, matching its Clang zero-initialized build.
         imm_size: if matches!(code, 0x9a | 0xea) {
             0
+        } else if code == 0x68 && i.immediate_width() == Some(16) {
+            // The release PUSHi16 printer reports two bytes even with REX.W.
+            2
         } else {
             encoding.imm_size
         },
@@ -280,5 +283,36 @@ pub(super) fn finish(r: &mut Record, mode: u32, _syntax: usize) {
             d.regs_read[1] = csreg("eflags");
             2
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn redundant_rex_w_preserves_push_encoding_metadata() {
+        let r = decode(&[0x66, 0x48, 0x68, 0, 0, 0, 0], 0, 8, 0, false).unwrap();
+        assert_eq!(r.size, 7);
+        assert_eq!(
+            unsafe { r.detail.__bindgen_anon_1.x86.encoding.imm_size },
+            2
+        );
+    }
+    #[test]
+    fn overwritten_transactional_prefix_uses_the_last_repeat_on_memory_xchg() {
+        let r = decode(&[0xf2, 0xf0, 0xf3, 0x66, 0x86, 0x00], 0, 8, 0, false).unwrap();
+        assert_eq!(r.mnemonic, "xrelease xchg");
+    }
+    #[test]
+    fn explicit_es_override_on_string_source_appears_twice_in_read_list() {
+        let r = decode(&[0x26, 0xa4], 0, 2, 0, false).unwrap();
+        let (reads, _) = unsafe { crate::access::registers(3, &r.detail) };
+        assert_eq!(
+            reads
+                .iter()
+                .filter(|&&r| r == X86.reg(Some("es")) as u16)
+                .count(),
+            2
+        );
     }
 }
