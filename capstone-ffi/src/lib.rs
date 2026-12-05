@@ -237,6 +237,10 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             cfg.detail = value as u32 != 0;
             OK
         }
+        // MSVC stores cs_mode as a signed enum. In cs_option, size_t
+        // sign-extends each disallowed-mode mask whose bit 31 is set.
+        #[cfg(all(target_env = "msvc", target_pointer_width = "64"))]
+        3 if value > u32::MAX as usize && matches!(cfg.arch, 3 | 10 | 12 | 15 | 17) => OPTION,
         3 if cfg.arch == 16 && mode & !0x8000_00fe == 0 => OK,
         3 if cfg.arch == 10 && mode & !0x7fe == 0 => OK,
         3 if cfg.arch == 11 || (matches!(cfg.arch, 6 | 7) && mode & !0x8000_0000 == 0) => OK,
