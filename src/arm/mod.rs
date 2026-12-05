@@ -2,7 +2,9 @@
 mod a32;
 mod coprocessor;
 mod ids;
+mod mclass;
 mod media;
+pub use mclass::SystemRegister;
 mod mve;
 mod security;
 mod simd;
@@ -64,6 +66,7 @@ pub struct Memory {
 pub enum OperandValue {
     FloatingPoint(f64),
     CImmediate(i64),
+    SystemRegister(SystemRegister),
     PImmediate(i64),
     Register(Register),
     Immediate(i64),
@@ -170,7 +173,7 @@ impl Instruction {
         if self.id == Id::TSB {
             return out.write_str("csync");
         }
-        if self.id == Id::VPT {
+        if self.id == Id::VPT || (self.id == Id::VCMP && self.vector_predicable) {
             out.write_str(if self.condition == Some(2) {
                 "cs"
             } else {
@@ -330,6 +333,13 @@ impl Instruction {
                 OperandValue::FloatingPoint(v) => vfp::write_float(out, v)?,
                 OperandValue::CImmediate(c) => write!(out, "c{c}")?,
                 OperandValue::PImmediate(p) => write!(out, "p{p}")?,
+                OperandValue::SystemRegister(r) => {
+                    if let Some(name) = r.name {
+                        out.write_str(name)?;
+                    } else {
+                        number(out, u64::from(r.sysm))?;
+                    }
+                }
                 OperandValue::StatusRegisterMask { register, mask } => {
                     out.write_str(reg_name(register))?;
                     out.write_char('_')?;
@@ -426,7 +436,8 @@ impl Instruction {
         if self.id == Id::SVC {
             self.read(R::SP);
         }
-        if !matches!(self.id, Id::IT | Id::VPT) {
+        if !matches!(self.id, Id::IT | Id::VPT) && !(self.id == Id::VCMP && self.vector_predicable)
+        {
             if let Some(c) = self.condition.filter(|c| *c != 14) {
                 let pos = self.mnemonic.find('.').unwrap_or(self.mnemonic.len());
                 self.mnemonic.insert_str(pos, CC[c as usize]);

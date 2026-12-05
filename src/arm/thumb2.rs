@@ -49,6 +49,9 @@ pub(super) fn decode(
     if let Some(result) = mve::loops(c, (a << 16) | b) {
         return result.map(|i| i.resolve(false));
     }
+    if let Some(i) = mclass::system_register(c, w) {
+        return i.map(|i| i.resolve(false));
+    }
     if let Some(i) = system::decode(c, (a << 16) | b) {
         return Ok(i.resolve(false));
     }
@@ -183,7 +186,7 @@ pub(super) fn decode(
                 13 => (Id::CMP, "cmp"),
                 _ => return Err(c.invalid()),
             };
-            wide = !immediate || id == Id::CMP;
+            wide = true;
             c.instruction(id, name, vec![reg(rn, RD), rhs])
         } else if rn == 15 && matches!(code, 2 | 3) {
             wide = !immediate || code == 2;
@@ -303,7 +306,11 @@ pub(super) fn decode(
                 };
             }
             let v = (b & 255) as i32;
-            memory(rn, None, if up { v } else { -v }, !pre, memacc)
+            let mut addr = memory(rn, None, if up { v } else { -v }, !pre, memacc);
+            if let OperandValue::Memory(ref mut m) = addr.value {
+                m.subtract = !pre && !up && v == 0;
+            }
+            addr
         } else {
             if b & 0xfc0 != 0 {
                 return Err(c.invalid());
@@ -316,13 +323,21 @@ pub(super) fn decode(
             addr
         };
         {
+            if id == Id::LDR
+                && rn == 13
+                && matches!(addr.value,OperandValue::Memory(m) if m.post_index && m.displacement==4)
+            {
+                return block(c, id, "pop", rn, 1 << rt, true, true).map(|i| i.resolve(false));
+            }
             let mut i = if preload {
                 wide = false;
                 c.instruction(id, name, vec![addr])
             } else {
                 xfer(c, id, name, rt, addr, load, wb)
             };
-            i.zero_displacement = (rn == 15 && a & 128 == 0) || (wb && b & 1024 != 0);
+            i.zero_displacement = (rn == 15 && a & 128 == 0)
+                || (a & 128 == 0 && b & 0xe00 == 0xc00)
+                || (wb && b & 1024 != 0);
             i
         }
     } else if a & 0xfff0 == 0xe8d0 && b & 0xffe0 == 0xf000 {
@@ -358,9 +373,10 @@ pub(super) fn decode(
             if load { RD } else { WR },
         );
         if let OperandValue::Memory(ref mut m) = addr.value {
-            m.subtract = !up && v == 0;
+            m.subtract = !pre && !up && v == 0;
         }
         let mut i = xfer(c, id, name, rt, addr, load, wb);
+        i.zero_displacement = !up || (pre && wb);
         i.operands.insert(1, reg(rd, if load { WR } else { RD }));
         i
     } else if matches!(a & 0xffc0, 0xe880 | 0xe900) {

@@ -24,6 +24,8 @@ const EVEX_B: u16 = 1 << 13;
 
 pub(super) struct Encoding {
     pub uid: u16,
+    pub stable: bool,
+    pub stable_xacquire: u8,
     pub prefix: [u8; 4],
     pub opcode_bytes: [u8; 4],
     pub map: u8,
@@ -84,6 +86,7 @@ impl Input<'_> {
 struct Prefixes {
     rex: u8,
     repeat: u8,
+    mandatory: u8,
     lock: bool,
     op_size: bool,
     addr_size: bool,
@@ -105,10 +108,29 @@ struct Vector {
 }
 
 impl Prefixes {
-    fn read(input: &mut Input<'_>, long: bool) -> Result<(Self, u8), DecodeError> {
+    fn read<const STABLE: bool>(
+        input: &mut Input<'_>,
+        long: bool,
+    ) -> Result<(Self, u8), DecodeError> {
         let mut p = Self::default();
         loop {
             let b = input.take()?;
+            if STABLE {
+                let next = input.bytes.get(input.pos).copied();
+                let adjacent =
+                    next.is_some_and(|n| n == 0x0f || long && (0x40..=0x4f).contains(&n));
+                if (matches!(b, 0xf2 | 0xf3) && (adjacent || next == Some(0x66)))
+                    || (b == 0x66 && p.mandatory == 0 && adjacent)
+                {
+                    p.mandatory = b;
+                }
+                if b == 0xf0 {
+                    p.repeat = 0;
+                }
+                if matches!(b, 0xf2 | 0xf3) {
+                    p.lock = false;
+                }
+            }
             match b {
                 0xf0 => p.lock = true,
                 0xf2 | 0xf3 => p.repeat = b,
@@ -117,11 +139,11 @@ impl Prefixes {
                 0x26 | 0x2e | 0x36 | 0x3e | 0x64 | 0x65 => {
                     // In long mode only FS and GS affect addressing. Capstone
                     // keeps the first effective override if more follow.
-                    if !long || p.segment.is_none() {
+                    if STABLE || !long || p.segment.is_none() {
                         p.ds_prefix = b == 0x3e;
                         p.segment_byte = b;
                     }
-                    if !long || (b >= 0x64 && p.segment.is_none()) {
+                    if STABLE || !long || (b >= 0x64 && p.segment.is_none()) {
                         p.segment = Some(match b {
                             0x26 => Register::ES,
                             0x2e => Register::CS,
@@ -230,7 +252,7 @@ fn word(at: usize) -> u16 {
     u16::from_le_bytes([DATA[at], DATA[at + 1]])
 }
 
-fn decision(
+fn decision<const STABLE: bool>(
     map: u8,
     attrs: u16,
     opcode: u8,
@@ -251,15 +273,17 @@ fn decision(
         }
         // Reserved x87 arithmetic encodings and AMD prefetch hints use
         // the operand layout of an existing instruction in the reference.
-        match (map, opcode) {
-            (0, 0xdc) if m & 0xf0 == 0xd0 => at = entry(0xd8),
-            (0, 0xdd | 0xdf) if m & 0xf8 == 0xc8 => at = entry(0xd9),
-            (0, 0xde) if m & 0xf8 == 0xd0 => {
-                at = entry(0xd8);
-                m |= 8;
+        if !STABLE {
+            match (map, opcode) {
+                (0, 0xdc) if m & 0xf0 == 0xd0 => at = entry(0xd8),
+                (0, 0xdd | 0xdf) if m & 0xf8 == 0xc8 => at = entry(0xd9),
+                (0, 0xde) if m & 0xf8 == 0xd0 => {
+                    at = entry(0xd8);
+                    m |= 8;
+                }
+                (1, 0x0d) if m < 0xc0 && m & 0x20 != 0 => m &= 0xc7,
+                _ => {}
             }
-            (1, 0x0d) if m < 0xc0 && m & 0x20 != 0 => m &= 0xc7,
-            _ => {}
         }
         kind = DATA[at];
         let reg = (m >> 3) & 7;
@@ -303,7 +327,15 @@ fn trailing_opcode(input: &Input<'_>, addr_bits: u16) -> Result<u8, DecodeError>
     input.at(end)
 }
 
-fn legacy_attrs(p: &Prefixes, map: u8, op: u8, mode: Mode) -> u16 {
+fn legacy_attrs<const STABLE: bool>(p: &Prefixes, map: u8, op: u8, mode: Mode) -> u16 {
+    if STABLE && p.mandatory != 0 {
+        return match p.mandatory {
+            0xf2 => F2,
+            0xf3 => F3,
+            0x66 if mode != Mode::X16 => OPSIZE,
+            _ => 0,
+        };
+    }
     let mut attrs = if p.op_size && mode != Mode::X16 {
         OPSIZE
     } else {
@@ -315,6 +347,9 @@ fn legacy_attrs(p: &Prefixes, map: u8, op: u8, mode: Mode) -> u16 {
             0xf3 => F3,
             _ => 0,
         };
+    }
+    if STABLE {
+        return attrs;
     }
     if map == 1 && matches!(op, 0xbc | 0xbd) {
         attrs &= !F2;
@@ -337,14 +372,18 @@ fn legacy_attrs(p: &Prefixes, map: u8, op: u8, mode: Mode) -> u16 {
     attrs
 }
 
-pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encoding, DecodeError> {
+pub(super) fn identify<const STABLE: bool>(
+    bytes: &[u8],
+    address: u64,
+    mode: Mode,
+) -> Result<Encoding, DecodeError> {
     let mut input = Input {
         bytes,
         address,
         pos: 0,
     };
     let long = mode == Mode::X64;
-    let (mut p, first) = Prefixes::read(&mut input, long)?;
+    let (mut p, first) = Prefixes::read::<STABLE>(&mut input, long)?;
     let start = input.pos - 1;
     let prefix = [
         0,
@@ -371,10 +410,10 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
     } else {
         (0, first)
     };
-    let mut attrs = p
-        .vector
-        .as_ref()
-        .map_or_else(|| legacy_attrs(&p, map, opcode, mode), |v| v.attrs);
+    let mut attrs = p.vector.as_ref().map_or_else(
+        || legacy_attrs::<STABLE>(&p, map, opcode, mode),
+        |v| v.attrs,
+    );
     if long {
         attrs |= LONG;
     }
@@ -385,7 +424,7 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
     if mode == Mode::X16 && (map, opcode) == (0, 0xe3) {
         attrs ^= ADSIZE;
     }
-    let rex_ret = long && rex_w && map == 0 && matches!(opcode, 0xc2 | 0xc3);
+    let rex_ret = !STABLE && long && rex_w && map == 0 && matches!(opcode, 0xc2 | 0xc3);
     if rex_ret {
         attrs &= !OPSIZE;
     }
@@ -412,7 +451,7 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
         }
     }
     let force_reg = !vector && map == 1 && (0x20..=0x23).contains(&opcode);
-    let select = |attrs, op| decision(map, attrs, op, &input, force_reg);
+    let select = |attrs, op| decision::<STABLE>(map, attrs, op, &input, force_reg);
     let (mut uid, mut has_modrm) = select(attrs, opcode)?;
     if !long && p.vector.as_ref().is_some_and(|v| v.w) {
         if let Ok((other, has)) = select(attrs | REX_W, opcode) {
@@ -423,7 +462,9 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
         }
     } else if !absolute && ((mode == Mode::X16) ^ p.op_size) && !rex_ret && attrs & OPSIZE == 0 {
         if let Ok((other, has)) = select(attrs | OPSIZE, opcode) {
-            if table::EQUIV16.binary_search(&(uid, other)).is_ok() {
+            if table::EQUIV16.binary_search(&(uid, other)).is_ok()
+                && !(STABLE && matches!((uid, other), (496, 805) | (806, 495)))
+            {
                 uid = other;
                 has_modrm = has;
             }
@@ -445,8 +486,22 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
     } else {
         opcode_bytes[0] = opcode;
     }
+    let stable_xacquire = if let [first @ (0xf2 | 0xf3), next, ..] = bytes {
+        if *next == 0xf0
+            || matches!(next,0x86..=0x87|0x90..=0x97)
+            || *first == 0xf3 && matches!(next,0x88..=0x89|0xc6..=0xc7)
+        {
+            *first
+        } else {
+            0
+        }
+    } else {
+        0
+    };
     Ok(Encoding {
         uid,
+        stable: STABLE,
+        stable_xacquire,
         prefix,
         opcode_bytes,
         map,

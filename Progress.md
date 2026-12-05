@@ -46,4 +46,6 @@ The priority order is a proposal. A new measurement should name the Opstone and 
 
 ## Standalone replacement work
 
-The full-library target is Capstone 5.0.9 at `022575848782a4801fd150fdbc927effcbca0864`, including its public C ABI, architectures and modes. The native architecture measurements above used Capstone 6.0.0-alpha12. Veyra’s passing integration covers its six decoder modes and lifter inputs. Broader drop-in compatibility remains in progress.
+The separately built C library targets Capstone 5.0.9 at `022575848782a4801fd150fdbc927effcbca0864`. Five of its 18 architectures currently decode. On arm64 macOS, 134 ABI layout comparisons passed and an unchanged executable linked to 5.0.9 ran against the Rust shared library. Fifteen of 17 unmodified C program/configuration pairs matched stdout and exit status. The two differences were ARM detail and ARM iteration.
+
+Of 12,836 upstream AArch64, ARM and x86 fixture rows, 12,713 decoded, 12,571 matched text and 9,971 matched every compared field. EVM and MOS65XX have separate all-opcode sweeps above. The remaining 13 architectures, stable-version field differences, custom allocators and additional host ABIs are open work. [Stable inventory, commands and per-field results](docs/compatibility.md)

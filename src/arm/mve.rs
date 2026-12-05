@@ -85,34 +85,37 @@ fn predicate(
     name: &str,
     f: Family,
 ) -> Result<Instruction, DecodeError> {
-    let mask = ((w >> 13) & 7) | ((w >> 19) & 8);
-    if mask == 0 {
-        return Err(c.invalid());
-    }
     let scalar = f == Family::PredScalar;
     let mut ops = vec![];
-    if id == Id::VPT {
+    if id != Id::VPST {
         let code = ((w >> 7) & 1) | ((if scalar { w >> 5 } else { w } & 1) << 1) | ((w >> 10) & 4);
-        c.cc = Some(match name.as_bytes()[4] {
-            b'i' => (code & 1) as u8,
-            b'u' => {
-                if code & 1 == 0 {
-                    2
-                } else {
-                    8
+        c.cc = Some(
+            match name
+                .split_once('.')
+                .expect("generated compare type")
+                .1
+                .as_bytes()[0]
+            {
+                b'i' => (code & 1) as u8,
+                b'u' => {
+                    if code & 1 == 0 {
+                        2
+                    } else {
+                        8
+                    }
                 }
-            }
-            b's' => [10, 11, 12, 13][(code & 3) as usize],
-            _ => match code {
-                0 => 0,
-                1 => 1,
-                4 => 10,
-                5 => 11,
-                6 => 12,
-                7 => 13,
-                _ => return Err(c.invalid()),
+                b's' => [10, 11, 12, 13][(code & 3) as usize],
+                _ => match code {
+                    0 => 0,
+                    1 => 1,
+                    4 => 10,
+                    5 => 11,
+                    6 => 12,
+                    7 => 13,
+                    _ => return Err(c.invalid()),
+                },
             },
-        });
+        );
         let right = if !scalar {
             q((w >> 1) & 7)
         } else if w & 15 == 15 {
@@ -122,6 +125,18 @@ fn predicate(
         };
         ops.extend([vector(q((w >> 17) & 7), RD), vector(right, RD)]);
     }
+    let mut i = c.instruction(id, name, ops);
+    if id == Id::VCMP {
+        i.vector_predicable = true;
+        if i.condition == Some(2) {
+            i.registers_read.retain(|r| *r != R::CPSR);
+        }
+        return Ok(i);
+    }
+    let mask = ((w >> 13) & 7) | ((w >> 19) & 8);
+    if mask == 0 {
+        return Err(c.invalid());
+    }
     let mut suffix = String::new();
     let mut schedule = 1u8;
     let mut otherwise = false;
@@ -130,7 +145,6 @@ fn predicate(
         suffix.push(if otherwise { 'e' } else { 't' });
         schedule |= (if otherwise { 2 } else { 1 }) << (2 * (slot + 1));
     }
-    let mut i = c.instruction(id, name, ops);
     if id == Id::VPT {
         i.write(R::VPR);
     } else {

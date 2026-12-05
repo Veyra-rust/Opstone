@@ -31,10 +31,26 @@ pub(super) fn apply(ins: &mut Instruction, e: &Encoding, id: Id) {
             || (e.map == 0
                 && (matches!(e.opcode,0x86..=0x87|0x91..=0x97)
                     || e.repeat == 0xf3 && matches!(e.opcode,0x88..=0x89 | 0xc6..=0xc7))));
-    let repeat = match e.repeat {
+    let transactional = if e.stable {
+        e.stable_xacquire != 0
+            && (e.lock
+                || id == Id::XCHG
+                    && ins
+                        .operands
+                        .iter()
+                        .any(|op| matches!(op.value, super::OperandValue::Memory(_))))
+    } else {
+        transactional
+    };
+    let repeat_byte = if e.stable && transactional {
+        e.stable_xacquire
+    } else {
+        e.repeat
+    };
+    let repeat = match repeat_byte {
         0xf2 if transactional => "xacquire ",
         0xf3 if transactional => "xrelease ",
-        0xf2 if string => "repne ",
+        0xf2 if string && !(e.stable && id==Id::MOVSD) => "repne ",
         0xf3 if compare => "repe ",
         0xf3 if string => "rep ",
         0xf3 if id == Id::RET => "repz ",

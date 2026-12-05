@@ -21,6 +21,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
     if let Some(result) = simd_immediate::decode(c, w).or_else(|| vfp::status_transfer(c, w)) {
         return result.map(|i| i.resolve(false));
     }
+    if let Some(i) = mclass::system_register(c, w) {
+        return i.map(|i| i.resolve(false));
+    }
     if let Some(i) = system::decode(c, w) {
         return Ok(i.resolve(false));
     }
@@ -87,6 +90,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
         i.zero_displacement = !up && !register;
         i
     } else if w >> 28 == 15 {
+        if simd::invalid_neon_conversion(c, w) {
+            return Err(c.invalid());
+        }
         simd::decode(c, w)
             .or_else(|| coprocessor::decode(c, w))
             .ok_or_else(|| c.unsupported("A32 unconditional extension"))?

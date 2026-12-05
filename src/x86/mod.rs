@@ -341,8 +341,24 @@ fn implicit(
 impl Backend for X86 {
     type Record = Instruction;
     fn decode_one(&self, bytes: &[u8], address: u64) -> Result<Instruction, DecodeError> {
+        self.decode_version::<false>(bytes, address)
+    }
+}
+impl X86 {
+    /// Decode the historical encoding choices needed by the 5.0.9 C adapter.
+    #[cfg(feature = "capstone5")]
+    #[doc(hidden)]
+    pub fn decode_capstone5(&self, bytes: &[u8], address: u64) -> Result<Instruction, DecodeError> {
+        self.decode_version::<true>(bytes, address)
+    }
+
+    fn decode_version<const STABLE: bool>(
+        &self,
+        bytes: &[u8],
+        address: u64,
+    ) -> Result<Instruction, DecodeError> {
         let mode = self.mode;
-        let e = encoding::identify(bytes, address, mode)?;
+        let e = encoding::identify::<STABLE>(bytes, address, mode)?;
         let mut raw_opcode = e.uid;
         let mut rec = tables::record(e.uid);
         let mut input = Reader::new(bytes, address, &e);

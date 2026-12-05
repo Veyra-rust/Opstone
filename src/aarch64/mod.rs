@@ -109,6 +109,7 @@ pub struct Instruction {
     pub condition: Option<u8>,
     pub updates_flags: bool,
     pub soft_fail: bool,
+    opcode: u16,
     layout: Layout,
 }
 impl InstructionSize for Instruction {
@@ -119,6 +120,14 @@ impl InstructionSize for Instruction {
 impl Instruction {
     pub fn size(&self) -> usize {
         4
+    }
+    /// Index in the pinned development revision's instruction table.
+    pub fn raw_opcode(&self) -> u16 {
+        self.opcode
+    }
+    /// LLVM instruction-table identifier for the selected encoding.
+    pub fn encoding_name(&self) -> &'static str {
+        metadata::opcode(self.opcode).0
     }
     pub fn mnemonic(&self) -> &str {
         self.layout.mnemonic
@@ -194,6 +203,7 @@ impl Backend for AArch64 {
             condition: info.condition,
             updates_flags: info.updates_flags,
             soft_fail: raw.soft_fail,
+            opcode: raw.opcode,
             layout,
         })
     }

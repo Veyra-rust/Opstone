@@ -340,7 +340,15 @@ pub(super) fn decode(mut c: Ctx, h: u32) -> Result<Instruction, DecodeError> {
                     state = advance(state);
                 }
                 let mut i = c.instruction(Id::IT, &name, vec![]);
-                i.predicate_mask = Some(mve::mask_detail(&name[2..]));
+                // The pinned detail mapper applies the low condition bit a
+                // second time to the mask normalized by its IT decoder.
+                let suffix = &name[2..];
+                let invert = if first & 1 != 0 {
+                    (2u8 << suffix.len()) - 2
+                } else {
+                    0
+                };
+                i.predicate_mask = Some(mve::mask_detail(suffix) ^ invert);
                 i.write(R::ITSTATE);
                 i
             }

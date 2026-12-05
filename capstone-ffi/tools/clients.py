@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Compile unmodified 5.0.9 clients twice; compare exit status and stdout."""
+import argparse
+import difflib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(__file__).resolve().parents[2]
+work = root / "target/stable-abi"
+src = work / "upstream"
+out = work / "clients"
+out.mkdir(parents=True,exist_ok=True)
+cases = [
+    ("mnemonic", "test_customized_mnem", ()),
+    ("arm64-basic", "test_basic", ("ARM64",)),
+    ("arm-basic", "test_basic", ("ARM",)),
+    ("arm64-iter", "test_iter", ("ARM64",)),
+    ("arm-iter", "test_iter", ("ARM",)),
+    ("arm64-detail", "test_arm64", ()),
+    ("arm-detail", "test_arm", ()),
+    ("skipdata", "test_skipdata", ("ARM", "X86")),
+    ("x86-basic", "test_basic", ("X86",)),
+    ("x86-iter", "test_iter", ("X86",)),
+    ("x86-detail", "test_x86", ()),
+    ("evm-basic", "test_basic", ("EVM",)),
+    ("evm-iter", "test_iter", ("EVM",)),
+    ("evm-detail", "test_evm", ()),
+    ("mos-basic", "test_basic", ("MOS65XX",)),
+    ("mos-iter", "test_iter", ("MOS65XX",)),
+    ("mos-detail", "test_mos65xx", ()),
+    ("controls", None, ()),
+]
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument("--strict",action="store_true",help="fail on every output discrepancy")
+args=p.parse_args()
+truth={}
+for label, program, macros in cases:
+    source=src/"tests"/(program+".c") if program else root/"capstone-ffi/tests/public.c"
+    if not source.exists():continue
+    outputs={}
+    for engine, library in [("reference",work/"reference/libcapstone.a"), ("rust",work/"rust/release/libcapstone.a")]:
+        binary=out/(label+"-"+engine)
+        flags=["-DCAPSTONE_HAS_"+s for s in macros]
+        platformlibs=[] if sys.platform=="darwin" else ["-ldl","-lpthread","-lm"]
+        subprocess.run([os.getenv("CC","cc"),"-std=c11","-I",src/"include",*flags,source,library,*platformlibs,"-o",binary],check=True)
+        proc=subprocess.run([binary],capture_output=True,text=True,timeout=10)
+        outputs[engine]=(proc.returncode,proc.stdout)
+        (out/(label+"-"+engine+".txt")).write_text(proc.stdout+proc.stderr)
+    left,right=outputs["reference"],outputs["rust"]
+    diff=list(difflib.unified_diff(left[1].splitlines(),right[1].splitlines(),lineterm=""))
+    (out/(label+".diff")).write_text("\n".join(diff)+"\n" if diff else "")
+    exact=(left==right and left[0]==0)
+    truth[label]=dict(reference_exit=left[0],rust_exit=right[0],exact=exact,
+                      removed=sum(s.startswith("-") and not s.startswith("---") for s in diff),
+                      added=sum(s.startswith("+") and not s.startswith("+++") for s in diff))
+    print(label,truth[label])
+(out/"summary.json").write_text(json.dumps(truth,indent=2)+"\n")
+required={"mnemonic","controls"}
+if any(not row["exact"] and (args.strict or k in required) for k,row in truth.items()):sys.exit(1)

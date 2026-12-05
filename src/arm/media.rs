@@ -57,6 +57,9 @@ pub(super) fn a32(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
     let rn = (w >> 16) & 15;
     let rm = w & 15;
     let rs = (w >> 8) & 15;
+    if let Some(i) = dsp(c, w) {
+        return Some(Ok(i));
+    }
     let i = match w & 0x0fe0_0070 {
         0x07a0_0050 | 0x07e0_0050 | 0x07c0_0010 => {
             let id = if w & (1 << 22) == 0 {
@@ -118,6 +121,9 @@ pub(super) fn thumb(c: Ctx, a: u32, b: u32) -> Option<Result<Instruction, Decode
     let rd = (b >> 8) & 15;
     let rm = b & 15;
     let rt = b >> 12;
+    if let Some(i) = dsp(c, (a << 16) | b) {
+        return Some(Ok(i));
+    }
     let i = match a & 0xfff0 {
         0xf340 | 0xf360 | 0xf3c0 if b & 0x8020 == 0 => {
             let id = match a & 0xf0 {
@@ -205,4 +211,58 @@ pub(super) fn thumb(c: Ctx, a: u32, b: u32) -> Option<Result<Instruction, Decode
         _ => return None,
     };
     Some(Ok(i))
+}
+
+include!("simd/media_special.rs");
+
+// Scalar DSP opcodes have different A32 and T32 bit positions. The generated
+// tables select the opcode and simple register recipes for each instruction set.
+fn dsp(c: Ctx, w: u32) -> Option<Instruction> {
+    let thumb = c.mode == Mode::Thumb;
+    if (thumb && !matches!(w >> 24, 0xea | 0xf3 | 0xfa | 0xfb))
+        || (!thumb && !matches!((w >> 25) & 7, 0 | 3))
+    {
+        return None;
+    }
+    let table: &[u8] = if thumb {
+        include_bytes!("simd/Thumb232.bin")
+    } else {
+        include_bytes!("simd/ARM32.bin")
+    };
+    crate::tablegen::traverse(
+        table,
+        w,
+        |p| simd::feature(c, p),
+        |op, recipe, _| {
+            if let Ok(k) = SPECIAL.binary_search_by_key(&op, |s| s.0) {
+                Some(saturate_or_pack(c, w, SPECIAL[k].1))
+            } else {
+                simd::record(c, w, op, recipe)
+            }
+        },
+    )
+}
+
+fn saturate_or_pack(c: Ctx, w: u32, id: Id) -> Instruction {
+    let thumb = c.mode == Mode::Thumb;
+    let rd = (w >> if thumb { 8 } else { 12 }) & 15;
+    let amount = if thumb {
+        ((w >> 10) & 28) | ((w >> 6) & 3)
+    } else {
+        (w >> 7) & 31
+    };
+    if matches!(id, Id::PKHBT | Id::PKHTB) {
+        let mut rm = reg(w & 15, RD);
+        rm.shift = shifted(if id == Id::PKHTB { 2 } else { 0 }, amount);
+        return named(c, id, vec![reg(rd, WR), reg((w >> 16) & 15, RD), rm]);
+    }
+    let narrow = matches!(id, Id::SSAT16 | Id::USAT16);
+    let sat = (if thumb { w } else { w >> 16 }) & if narrow { 15 } else { 31 };
+    let signed = matches!(id, Id::SSAT | Id::SSAT16);
+    let mut src = reg((w >> if thumb { 16 } else { 0 }) & 15, RD);
+    if !narrow {
+        let asr = w >> if thumb { 21 } else { 6 } & 1 != 0;
+        src.shift = shifted(if asr { 2 } else { 0 }, amount);
+    }
+    named(c, id, vec![reg(rd, WR), imm(sat + u32::from(signed)), src])
 }

@@ -11,7 +11,11 @@ enum Kind {
     QReg,
     Gpr,
     Immediate,
-    Zero,
+    Literal(u8),
+    Rotation(u16, u8),
+    OddGpr,
+    ScaleMve,
+    ScaleNeon,
 }
 
 struct Spec {
@@ -29,13 +33,14 @@ const DUP: &[u8] = include_bytes!("simd/NEONDup32.bin");
 const V8: &[u8] = include_bytes!("simd/v8NEON32.bin");
 const CRYPTO: &[u8] = include_bytes!("simd/v8Crypto32.bin");
 
-fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
+pub(super) fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
     let key = (opcode, recipe as u16);
     let row = tables::ROWS
         .binary_search_by_key(&key, |r| (r.0, r.1))
         .ok()?;
     let spec = &tables::SPECS[usize::from(tables::ROWS[row].2)];
     let mut ops = Vec::with_capacity(spec.ops.len());
+    let mut decimal = false;
     for &(kind, index, access, lane) in spec.ops {
         let n = tables::field(w, index);
         let value = match kind {
@@ -48,7 +53,19 @@ fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
             Kind::QReg => return None,
             Kind::Gpr => OperandValue::Register(gpr(n)),
             Kind::Immediate => OperandValue::Immediate(i64::from(n)),
-            Kind::Zero => OperandValue::Immediate(0),
+            Kind::Literal(v) => {
+                decimal = v != 0;
+                OperandValue::Immediate(i64::from(v))
+            }
+            Kind::Rotation(step, offset) => {
+                decimal = true;
+                OperandValue::Immediate(i64::from(n) * i64::from(step) + i64::from(offset))
+            }
+            Kind::OddGpr if n <= 10 => OperandValue::Register(gpr(n + 1)),
+            Kind::OddGpr => return None,
+            Kind::ScaleMve => OperandValue::Immediate(i64::from(64 - n)),
+            Kind::ScaleNeon if n >= 32 => OperandValue::Immediate(i64::from(64 - n)),
+            Kind::ScaleNeon => return None,
         };
         let value = match value {
             OperandValue::Register(reg) if lane != 255 => OperandValue::VectorElement {
@@ -65,6 +82,7 @@ fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
     }
     let mut i = c.instruction(spec.id, spec.mnemonic, ops);
     i.writeback = spec.writeback;
+    i.decimal_immediates = decimal;
     i.vector_predicable = mve::predicable(opcode);
     for &r in spec.read {
         i.read(r);
@@ -157,7 +175,7 @@ pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
         w,
         |p| feature(c, p),
         |op, recipe, _| {
-            if !tables::valid_mve_regs(recipe, w) {
+            if !tables::valid_mve_regs(op, recipe, w) {
                 return None;
             }
             if let Some(extra) = mve::extra(c, w, op) {
@@ -168,6 +186,19 @@ pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
             )
         },
     )
+}
+
+pub(super) fn invalid_neon_conversion(c: Ctx, w: u32) -> bool {
+    if w & 0xfe80_0c10 != 0xf280_0c10 {
+        return false;
+    }
+    crate::tablegen::traverse(
+        DATA,
+        w,
+        |p| feature(c, p),
+        |_, r, _| Some(tables::is_conversion(r) && !tables::valid_simd_operands(r, w)),
+    )
+    .unwrap_or(false)
 }
 
 // DecodeVCVTD/Q overlap modified-immediate VMOV when imm6 is below 8.
@@ -197,7 +228,7 @@ pub(super) fn thumb_allocated(c: Ctx, w: u32) -> bool {
         include_bytes!("simd/MVE32.bin"),
         w,
         |p| feature(c, p),
-        |_, r, _| tables::valid_mve_regs(r, w).then_some(()),
+        |op, r, _| tables::valid_mve_regs(op, r, w).then_some(()),
     )
     .is_some()
     {

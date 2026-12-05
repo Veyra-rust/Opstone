@@ -1,0 +1,56 @@
+name: Stable C compatibility
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  abi:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: capstone-engine/capstone
+          ref: 5.0.9
+          path: target/capstone-git
+      - name: Build pinned Capstone 5.0.9
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 3
+        run: sh capstone-ffi/tools/prepare-reference.sh target/capstone-git
+      - name: Build Opstone's static and shared libraries offline
+        run: cargo build --release --offline --locked --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
+      - name: Check regenerated EVM and MOS65XX tables
+        run: |
+          python3 tools/stable/gen_evm.py target/capstone-git --check
+          python3 tools/stable/gen_mos65xx.py target/capstone-git --check
+      - name: Check ABI layouts and run the original binary
+        run: |
+          python3 capstone-ffi/tools/layout.py
+          python3 capstone-ffi/tools/loader.py
+      - name: Compare original C clients and Python binding records
+        run: |
+          python3 capstone-ffi/tools/clients.py
+          python3 capstone-ffi/tools/differential.py
+      - name: Require exact MOS65XX and EVM records
+        run: |
+          python3 capstone-ffi/tools/check_mos65xx.py
+          python3 capstone-ffi/tools/check_evm.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stable-abi-${{ matrix.os }}
+          path: |
+            target/stable-abi/clients/*.diff
+            target/stable-abi/clients/summary.json
+            target/stable-abi/differential/summary.json
+            target/stable-abi/differential/mismatches.jsonl
+            target/stable-abi/mos65xx/summary.json
+            target/stable-abi/mos65xx/mismatches.jsonl
+            target/stable-abi/evm/summary.json
+            target/stable-abi/evm/mismatches.jsonl

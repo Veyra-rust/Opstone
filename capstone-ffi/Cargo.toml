@@ -1,0 +1,14 @@
+[package]
+name = "opstone-capstone5"
+version = "0.1.0"
+edition = "2021"
+description = "Capstone 5.0.9 C interface for Opstone's native Rust backends"
+license = "BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception) AND NCSA"
+publish = false
+
+[lib]
+name = "capstone"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+opstone = { path = "..", features = ["capstone5"] }

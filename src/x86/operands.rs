@@ -147,7 +147,7 @@ fn reg(kind: u8, n: u8, e: &Encoding) -> Option<R> {
         ty::R32 => return gpr(32, n, e.rex),
         ty::R64 => return gpr(64, n, e.rex),
         ty::Rv => return gpr(e.op_bits, n, e.rex),
-        ty::SEGMENTREG if e.map == 0 && e.opcode == 0x8e && n & 7 == 1 => return None,
+        ty::SEGMENTREG if !e.stable && e.map == 0 && e.opcode == 0x8e && n & 7 == 1 => return None,
         ty::SEGMENTREG => {
             return [R::ES, R::CS, R::SS, R::DS, R::FS, R::GS]
                 .get(usize::from(n & 7))
@@ -258,10 +258,15 @@ fn memory(
     }
     if displacement > 0 {
         r.encoding.disp_offset = r.pos as u8;
-        r.encoding.disp_size = displacement as u8;
+        r.encoding.disp_size = if e.stable && mode==Mode::X64 && displacement==4 && e.op_bits==16 {2} else {displacement as u8};
         let value = signed(r.take(displacement)?, displacement);
         mem.displacement = if displacement == 1 {
-            value * rm_spec.map_or(1, |p| scale(p[0]))
+            value
+                * if e.stable && e.uid == 7878 {
+                    16
+                } else {
+                    rm_spec.map_or(1, |p| scale(p[0]))
+                }
         } else {
             value
         };
@@ -283,10 +288,11 @@ pub(super) fn slots(
     let mut mem = None;
     if e.has_modrm
         || needs_modrm
-        || matches!(
-            rec.id,
-            super::InstructionId::UD0 | super::InstructionId::UD1
-        )
+        || !e.stable
+            && matches!(
+                rec.id,
+                super::InstructionId::UD0 | super::InstructionId::UD1
+            )
     {
         r.encoding.modrm_offset = r.pos as u8;
         mrm = r.take(1)? as u8;

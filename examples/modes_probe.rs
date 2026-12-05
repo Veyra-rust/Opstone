@@ -81,6 +81,13 @@ fn arm_record(i: arm::Instruction) -> String {
         let mut shift = arm_shift(op.shift);
         let (kind, value) = match op.value {
             Register(r) => ("reg", optional_str(arm_reg(r))),
+            SystemRegister(r) => (
+                if r.banked { "special-20" } else { "special-19" },
+                format!(
+                    r#"{{"raw":{},"psr_bits":0,"sysm":{},"mask":{}}}"#,
+                    r.encoding, r.sysm, r.mask
+                ),
+            ),
             StatusRegisterMask { register, mask } => {
                 let (kind, raw, psr) = match register {
                     arm::Register::APSR => ("special-19", u32::from(mask) << 8, 0),
