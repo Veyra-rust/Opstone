@@ -68,18 +68,6 @@ int main(void) {
             uint8_t code[13]={byte};
             memcpy(code+1,patterns[p],12);
             for(size_t n=0;n<=sizeof(code);n++) {
-                if(byte>=0x28 && byte<=0x3e && n>=2) {
-                    // Compare complete, bounded memory immediates; native Rust
-                    // regressions handle missing or malformed offset operands.
-                    size_t pos=1;
-                    for(int operand=0;operand<2;operand++) {
-                        size_t k=0;
-                        while(k<5 && pos<n && (code[pos++] & 0x80)) k++;
-                        if(k>=5 || pos>n || (code[pos-1]&0x80)) {pos=n+1;break;}
-                        if(operand==0 && pos==n) {pos=n+1;break;}
-                    }
-                    if(pos>n) continue;
-                }
                 for(int iter=0;iter<=1;iter++) check(h,slot,code,n,p%2 ? UINT64_MAX-3 : 0x100001000ULL,iter);
             }
         }

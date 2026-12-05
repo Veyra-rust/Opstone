@@ -2,12 +2,36 @@
 use crate::bindings::{cs_wasm, cs_wasm_brtable, cs_wasm_op, cs_wasm_op__bindgen_ty_1 as Value};
 use crate::translate::Record;
 use opstone::{
-    wasm::{OperandValue, Wasm},
+    wasm::{Instruction, OperandValue, Wasm},
     Backend, InstructionSize,
 };
 
 pub(super) fn decode(bytes: &[u8], address: u64) -> Option<Record> {
-    let i = Wasm.decode_one(bytes, address).ok()?;
+    match Wasm.decode_one(bytes, address) {
+        Ok(instruction) => record(instruction),
+        Err(_) => partial_memory(bytes, address),
+    }
+}
+
+// 5.0.9 accepts a complete alignment and an unreadable offset. The offset
+// reader supplies zero and SIZE_MAX. Its length wraps to the alignment width.
+// Decode the bounded alignment with the native parser to preserve its checks.
+fn partial_memory(bytes: &[u8], address: u64) -> Option<Record> {
+    if !matches!(bytes.first(), Some(0x28..=0x3e)) {
+        return None;
+    }
+    let width = bytes[1..].iter().take(5).position(|b| b & 0x80 == 0)? + 1;
+    let mut complete = [0; 7];
+    complete[..=width].copy_from_slice(&bytes[..=width]);
+    let instruction = Wasm.decode_one(&complete[..width + 2], address).ok()?;
+    let mut result = record(instruction)?;
+    result.size = width;
+    // The C operand exposes its length as uint32_t on every supported host.
+    unsafe { result.detail.__bindgen_anon_1.wasm.operands[1].size = u32::MAX };
+    Some(result)
+}
+
+fn record(i: Instruction) -> Option<Record> {
     let mut args = String::new();
     if let [opstone::wasm::Operand {
         value: OperandValue::VarUint64(n),

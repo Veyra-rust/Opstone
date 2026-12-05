@@ -65,25 +65,6 @@ def cases(arches):
             for suffix in patterns:
                 data = bytes([opcode]) + bytes.fromhex(suffix).ljust(12, b"\0")
                 for size in range(1, len(data) + 1):
-                    if 0x28 <= opcode <= 0x3E and size >= 2:
-                        # The 5.0.9 memory reader confuses failed offset length
-                        # with successful consumption. Compare bounded operands.
-                        offset = 1
-                        for _ in range(2):
-                            end = next(
-                                (
-                                    i
-                                    for i in range(offset, min(offset + 5, size))
-                                    if data[i] < 128
-                                ),
-                                None,
-                            )
-                            if end is None:
-                                break
-                            offset = end + 1
-                        else:
-                            yield 13, 0, 0, data[:size]
-                        continue
                     yield 13, 0, 0, data[:size]
     if not arches or 4 in arches:
         from check_powerpc import cases as ppc_cases
