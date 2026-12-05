@@ -71,7 +71,7 @@ jobs:
         run: |
           python3 capstone-ffi/tools/check_printers.py
           python3 capstone-ffi/tools/check_dsp_callbacks.py
-          python3 capstone-ffi/tools/check_arm64_callbacks.py
+          python3 capstone-ffi/tools/check_arm64_callbacks.py --allocations
           python3 capstone-ffi/tools/check_arm_printers.py
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py

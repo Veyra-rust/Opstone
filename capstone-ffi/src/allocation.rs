@@ -59,6 +59,25 @@ enum Request {
 #[derive(Clone, Copy)]
 pub(super) struct Heap(Option<Hooks>);
 impl Heap {
+    /// Copy a stable printer string into its application-owned temporary buffer.
+    pub(super) fn printer_string(
+        self,
+        bytes: &[u8],
+        size: usize,
+        terminator: usize,
+    ) -> Option<Block> {
+        if bytes.len() >= size || terminator > bytes.len() {
+            return None;
+        }
+        let block = self.block::<u8>(size, Request::Uninitialized)?;
+        unsafe {
+            let p = block.address as *mut u8;
+            p.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            p.add(bytes.len()).write(0);
+            p.add(terminator).write(0);
+        }
+        Some(block)
+    }
     pub(super) fn formatter(self) -> Option<Vsnprintf> {
         self.0.and_then(|h| h.vsnprintf)
     }

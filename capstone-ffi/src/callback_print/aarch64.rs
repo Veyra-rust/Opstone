@@ -27,19 +27,35 @@ pub(super) fn render(out: &mut Stream, r: &Record, word: u32) {
     if special(out, r, name) {
         return;
     }
-    for pid in entries(generated::CHOICES, usize::from(id))
-        .as_chunks::<2>()
+    for choice in entries(generated::CHOICES, usize::from(id))
+        .as_chunks::<4>()
         .0
     {
-        let program = entries(generated::PROGRAMS, u16_at(pid));
+        let program = entries(generated::PROGRAMS, u16_at(choice));
         let mut captures = Vec::new();
         if capture(program, &text, &mut captures) {
+            let alias = u16_at(&choice[2..]).checked_sub(1).and_then(|offset| {
+                let bytes = DATA.get(generated::ALIAS_STRINGS + offset..)?;
+                Some(&bytes[..bytes.iter().position(|&c| c == 0)?])
+            });
+            // The generated printer owns two copies of the original template.
+            // Its second copy becomes the mnemonic returned to the caller.
+            let copies = alias.map(|s| {
+                let end = s
+                    .iter()
+                    .position(|v| matches!(v, b' ' | b'\t' | b'$'))
+                    .unwrap_or(s.len());
+                let source = out.heap.printer_string(s, s.len() + 1, s.len());
+                let name = out.heap.printer_string(s, s.len() + 1, end);
+                (source, name)
+            });
             for (part, s) in program.as_chunks::<2>().0.iter().zip(captures) {
                 match generated::TOKENS[u16_at(part)] {
                     Part::L(_) => out.literal(s.as_bytes()),
                     Part::H(h) => render_helper(out, h, s, name),
                 }
             }
+            drop(copies);
             return;
         }
     }
@@ -347,6 +363,12 @@ fn system_register(out: &mut Stream, s: &str) {
 }
 fn render_helper(out: &mut Stream, h: Helper, s: &str, opcode: &str) {
     use Helper::*;
+    // The matrix tile writer inserts h/v before the dot in a scratch string.
+    let _matrix = if h == Helper::MatrixTileVector {
+        out.heap.printer_string(s.as_bytes(), s.len() + 2, s.len())
+    } else {
+        None
+    };
     match h {
         TypedVectorList => vector_list(out, s),
         SVERegOp | SVERegOpB | SVERegOpH | SVERegOpS | SVERegOpD | SVERegOpQ => sve_reg(out, s),

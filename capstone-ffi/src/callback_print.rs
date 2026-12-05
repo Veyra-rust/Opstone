@@ -5,6 +5,7 @@ use super::translate::{names, Record};
 use std::ffi::{c_char, c_ulong, CStr};
 
 struct Stream {
+    heap: crate::allocation::Heap,
     buf: [c_char; 512],
     len: usize,
     callback: Vsnprintf,
@@ -131,6 +132,7 @@ fn wasm(out: &mut Stream, name: &CStr, detail: &cs_wasm) {
 
 pub(super) fn render(
     cb: Vsnprintf,
+    heap: crate::allocation::Heap,
     cfg: &crate::Config,
     r: &mut Record,
     bytes: &[u8],
@@ -144,6 +146,7 @@ pub(super) fn render(
         buf: [0; 512],
         len: 0,
         callback: cb,
+        heap,
     };
     match arch {
         1 => {

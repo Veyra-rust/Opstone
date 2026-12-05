@@ -105,7 +105,9 @@ def generate(tree):
     for n, i, l in re.findall(
         r"\{AArch64_(\w+), (\d+), (\d+) \}", table("OpToPatterns")
     ):
-        choices[names[n]] = [alias(starts[j]) for j in range(int(i), int(i) + int(l))]
+        choices[names[n]] = [
+            (alias(starts[j]), starts[j] + 1) for j in range(int(i), int(i) + int(l))
+        ]
     # SStream_concat0 copies literal bytes while SStream_concat calls the application's formatter.
     # Whitespace separating mnemonic and operands occupies one byte in both generated writers.
     programs = {}
@@ -120,7 +122,7 @@ def generate(tree):
 
     indices = []
     for a, c in zip(choices, real, strict=True):
-        refs = tuple(dict.fromkeys(program(s) for s in a + [c]))
+        refs = tuple(dict.fromkeys((program(s), off) for s, off in a + [(c, 0)]))
         indices.append(order.setdefault(refs, len(order)))
     helpers = sorted({s for p in programs for k, s in p if k == "H"})
     tokens = {}
@@ -142,10 +144,12 @@ def generate(tree):
         blob.extend(struct.pack("<" + "H" * len(flat), *flat))
         return start, data
 
-    ci, cd = put(choices[k] for k in indices)
+    ci, cd = put([v for row in choices[k] for v in row] for k in indices)
     pi, pd = put(
         [tokens.setdefault(key, len(tokens)) for key in row] for row in programs
     )
+    alias_strings = len(blob)
+    blob.extend(strings.encode("latin-1") + b"\0")
     lines = [
         "// Generated from Capstone 5.0.9 by tools/stable/gen_arm64_callbacks.py. See NOTICE.",
         "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
@@ -155,6 +159,7 @@ def generate(tree):
         "#[derive(Clone, Copy, Debug)]",
         "pub(super) enum Part { L(&'static str), H(Helper) }",
         "use Part::{L,H};",
+        f"pub(super) const ALIAS_STRINGS: usize = {alias_strings};",
         f"pub(super) const CHOICES: (usize,usize) = ({ci},{cd});",
         f"pub(super) const PROGRAMS: (usize,usize) = ({pi},{pd});",
         "#[rustfmt::skip]",

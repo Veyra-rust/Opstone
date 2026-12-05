@@ -354,7 +354,7 @@ fn next(
         slot.id = rec.id;
         if !heap
             .formatter()
-            .is_some_and(|cb| callback_print::render(cb, cfg, &mut rec, remaining, &mut slot))
+            .is_some_and(|cb| callback_print::render(cb, heap, cfg, &mut rec, remaining, &mut slot))
         {
             ctext(&mut slot.mnemonic, &rec.mnemonic);
             ctext(&mut slot.op_str, &rec.args);

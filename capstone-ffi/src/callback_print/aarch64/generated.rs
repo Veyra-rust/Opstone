@@ -63,8 +63,9 @@ pub(super) enum Helper {
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Part { L(&'static str), H(Helper) }
 use Part::{L,H};
+pub(super) const ALIAS_STRINGS: usize = 112432;
 pub(super) const CHOICES: (usize,usize) = (0,12688);
-pub(super) const PROGRAMS: (usize,usize) = (27318,36914);
+pub(super) const PROGRAMS: (usize,usize) = (41948,51544);
 #[rustfmt::skip]
 pub(super) static TOKENS: &[Part] = &[
     L("DBG_VALUE"),

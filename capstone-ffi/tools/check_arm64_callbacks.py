@@ -51,6 +51,7 @@ def main(args):
                 os.environ.get("CC", "cc"),
                 "-O2",
                 "-std=c11",
+                *(["-DTRACE_ALLOCATIONS"] if args.allocations else []),
                 "-I",
                 WORK / "upstream/include",
                 ROOT / "capstone-ffi/tests/arm64_printer_hooks.c",
@@ -78,7 +79,12 @@ def main(args):
                 cnt["cases"] += 1
                 rf, rv, rs = ref.split(" ", 2)
                 gf, gv, gs = got.split(" ", 2)
-                cnt["callbacks"] += int(rf)
+                if args.allocations:
+                    reference_calls, alloc_calls = rf.split(":")
+                    cnt["allocator_calls"] += int(alloc_calls)
+                else:
+                    reference_calls = rf
+                cnt["callbacks"] += int(reference_calls)
                 cnt["accepted"] += bool(rs)
                 if ref == got:
                     cnt["exact"] += 1
@@ -118,6 +124,7 @@ def main(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--allocations", action="store_true", help="compare allocator calls interleaved with printf callbacks")
     p.add_argument("--quick", action="store_true")
     p.add_argument("--seed", type=lambda s: int(s, 0))
     p.add_argument("--count", type=int, default=65536)

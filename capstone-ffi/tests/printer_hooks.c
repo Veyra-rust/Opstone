@@ -12,6 +12,9 @@ static unsigned calls, rewrite;
 static void mix(unsigned n) {
   digest = (digest ^ (n & 255u)) * UINT64_C(1099511628211);
 }
+#ifdef TRACE_ALLOCATIONS
+#include "allocator_trace.h"
+#endif
 static int intercept(char *dst, size_t cap, const char *fmt, va_list ap) {
   for (const char *p = fmt; *p; p++)
     mix((unsigned char)*p);
@@ -39,7 +42,11 @@ static int intercept(char *dst, size_t cap, const char *fmt, va_list ap) {
   return ret;
 }
 int main(int argc, char **argv) {
+#ifdef TRACE_ALLOCATIONS
+  cs_opt_mem hooks = {trace_alloc, trace_zero, trace_resize, trace_release, intercept};
+#else
   cs_opt_mem hooks = {malloc, calloc, realloc, free, intercept};
+#endif
   if (!(argc > 1 && strcmp(argv[1], "--plain") == 0))
     assert(!cs_option(0, CS_OPT_MEM, (size_t)&hooks));
   uint8_t req[40];
@@ -67,6 +74,9 @@ int main(int argc, char **argv) {
     cs_option(h, CS_OPT_SYNTAX, syntax);
     cs_option(h, CS_OPT_UNSIGNED, flags & 2 ? CS_OPT_ON : CS_OPT_OFF);
     calls = 0;
+#ifdef TRACE_ALLOCATIONS
+    trace_count = trace_events = 0;
+#endif
     digest = UINT64_C(14695981039346656037);
     rewrite = flags & (4 | 16);
     cs_option(h, CS_OPT_DETAIL, flags & 8 ? CS_OPT_OFF : CS_OPT_ON);
@@ -79,7 +89,11 @@ int main(int argc, char **argv) {
         i = slot;
     } else if (cs_disasm(h, p, left, pc, 1, &i) == 0)
       i = NULL;
+#ifdef TRACE_ALLOCATIONS
+    printf("%u:%u %016" PRIx64 " ", calls, trace_events, digest);
+#else
     printf("%u %016" PRIx64 " ", calls, digest);
+#endif
     if (i)
       printf("%u|%u|%s|%s", i->id, i->size, i->mnemonic, i->op_str);
     putchar('\n');
