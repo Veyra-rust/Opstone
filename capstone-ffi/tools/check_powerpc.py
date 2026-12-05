@@ -224,7 +224,8 @@ def reachable_ids(path):
                 result.add(ids.get(name, base))
         else:
             result.add(base)
-            result.update(int(n) for n in re.findall(r"\),(\d+),\d+\)", line))
+            # Alias ends with its public ID, branch condition and template bytes.
+            result.update(int(n) for n in re.findall(r"\),(\d+),\d+,&\[[\d,]*\]\)", line))
     result.update(
         ids[k]
         for k in (
