@@ -7,7 +7,7 @@ Opstone decodes AArch64, 32-bit and 64-bit x86, and 32-bit Arm instructions in A
 Add Opstone to a Rust project from GitHub.
 
 ```sh
-cargo add opstone --git https://github.com/speedyfriend433/Opstone.git
+cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 ```
 
 ## Selecting a backend
