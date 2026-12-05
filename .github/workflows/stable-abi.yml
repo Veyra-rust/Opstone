@@ -36,6 +36,7 @@ jobs:
           python3 tools/stable/gen_mips.py target/capstone-git --check
           python3 tools/stable/gen_m680x.py target/capstone-git --check
           python3 tools/stable/gen_powerpc.py target/capstone-git --check
+          python3 tools/stable/gen_arm64_selector.py --check target/capstone-git
           python3 tools/stable/gen_systemz.py target/capstone-git --check
           python3 tools/stable/gen_tricore.py target/capstone-git --check
           python3 tools/stable/gen_tms320c64x.py target/capstone-git --check
@@ -85,6 +86,8 @@ jobs:
         run: python3 capstone-ffi/tools/check_tms320c64x.py
       - name: Compare PowerPC profiles, branches and aliases
         run: python3 capstone-ffi/tools/check_powerpc.py
+      - name: Compare stable ARM64 encoding and detail
+        run: python3 capstone-ffi/tools/check_arm64.py
       - name: Compare SystemZ instruction widths and public records
         run: python3 capstone-ffi/tools/check_systemz.py
       - name: Compare Motorola 68000-68060 records
@@ -102,6 +105,7 @@ jobs:
             target/stable-abi/sh/summary.json
             target/stable-abi/m680x/summary.json
             target/stable-abi/powerpc/summary.json
+            target/stable-abi/arm64-expanded/summary.json
             target/stable-abi/systemz/summary.json
             target/stable-abi/m68k/summary.json
             target/stable-abi/m68k/witnesses.json

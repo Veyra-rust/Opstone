@@ -10,17 +10,14 @@ def emit(upstream, dest, records, values):
     rev = subprocess.check_output(["git","-C",dev,"rev-parse","HEAD"],text=True).strip()
     if rev != "3fac3cfada378a610c23c39cc027df449c27f5be":
         raise ValueError("CAPSTONE must point to the pinned development checkout")
-    a64 = (native/"src/aarch64/data/metadata.inc.rs").read_text().split("static OPCODES:",1)[1]
     native_indices = {
-        "ARM64": {"AArch64_"+name:i for i,name in enumerate(re.findall(r'^\("([^"]+)",',a64,re.M))},
         "X86": {name:int(index) for name,index in re.findall(r'^\s*(X86_\w+)\s*=\s*(\d+)',(dev/"arch/X86/X86GenInstrInfo.inc").read_text(),re.M)}
     }
     op_access = {}
-    for arch,directory in (("ARM64","AArch64"),("X86","X86")):
-        t = (upstream/"arch"/directory/(directory+"MappingInsnOp.inc")).read_text()
-        for key,expr in re.findall(r'\{\s*/\*\s*(\w+),[^\n]*?\*/[^{}]*\{([^}]+)\}',t):
-            seq=tuple((1 if "CS_AC_READ" in tok else 0)|(2 if "CS_AC_WRITE" in tok else 0) for tok in expr.split(","))
-            op_access[key]=seq
+    t = (upstream/"arch/X86/X86MappingInsnOp.inc").read_text()
+    for key,expr in re.findall(r'\{\s*/\*\s*(\w+),[^\n]*?\*/[^{}]*\{([^}]+)\}',t):
+        seq=tuple((1 if "CS_AC_READ" in tok else 0)|(2 if "CS_AC_WRITE" in tok else 0) for tok in expr.split(","))
+        op_access[key]=seq
     lines=["// Generated from the pinned stable and development Capstone mapping tables.",
            "use super::EncodingMeta;"]
     unique={};indices={}

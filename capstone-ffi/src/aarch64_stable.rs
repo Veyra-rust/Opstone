@@ -1,7 +1,21 @@
 //! Translate native AArch64 data into the stable 5.0.9 public record.
 use super::*;
+#[path = "aarch64_stable/metadata.rs"]
+mod metadata;
+#[path = "aarch64_stable/release.rs"]
+mod release;
 #[path = "arm64_sysops.rs"]
 mod sysops;
+const SIGNED_IMM: u8 = 1;
+const IMM8_SHIFT: u8 = 2;
+const ROTATION: u8 = 4;
+const EXACT_FLOAT: u8 = 8;
+const SVE_REGISTER: u8 = 16;
+
+pub(super) fn encoding(index: u16) -> Option<&'static EncodingMeta> {
+    let row = metadata::INDICES[usize::from(index)];
+    (row != 0).then(|| &metadata::ROWS[usize::from(row)])
+}
 pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> Option<Record> {
     let data = *bytes.first_chunk::<4>()?;
     let word = if endian == Endian::Big {
@@ -9,17 +23,61 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
     } else {
         u32::from_le_bytes(data)
     };
+    let (stable_id, stable) = a64::capstone5_encoding(word)?;
+    // The release's pair-transfer switch has no transfer class for STGP.
+    if matches!(stable, "STGPi" | "STGPpre" | "STGPpost")
+        || matches!(
+            stable,
+            "ADDWri"
+                | "ADDSWri"
+                | "SUBWri"
+                | "SUBSWri"
+                | "ADDXri"
+                | "ADDSXri"
+                | "SUBXri"
+                | "SUBSXri"
+        ) && word & (1 << 23) != 0
+    {
+        return None;
+    }
+    if matches!(stable, "SYSxt" | "SYSLxt") {
+        return release::system(stable_id, word, stable == "SYSLxt");
+    }
+    let ordinary_prefetch = matches!(
+        stable,
+        "PRFMroX" | "PRFMroW" | "PRFMui" | "PRFMl" | "PRFUMi"
+    );
+    // Resolved below using the stable prefetch/hint names. Later revisions assign new aliases.
+    let adjusted = if ordinary_prefetch {
+        word & !31
+    } else if stable == "HINT" && word >> 5 & 127 == 40 {
+        word & !(127 << 5) | 6 << 5
+    } else {
+        word
+    };
+    let data = match endian {
+        Endian::Little => adjusted.to_le_bytes(),
+        Endian::Big => adjusted.to_be_bytes(),
+    };
     // The stable pair-offset, logical-immediate and move-wide printers choose
     // their own sign convention independently of CS_OPT_UNSIGNED.
-    let signed_printer = word & 0x3a00_0000 == 0x2800_0000
+    let recipe = metadata::PRINT[usize::from(stable_id)];
+    let signed_printer = recipe & (SIGNED_IMM | IMM8_SHIFT) != 0
+        || matches!(stable, "ADDVL_XXI" | "ADDPL_XXI" | "RDVLI_XI")
+        || (recipe & SVE_REGISTER != 0 && (stable.contains("ZI") || stable.starts_with("INDEX_")))
+        || (stable.ends_with("post") && (stable.starts_with("LDR") || stable.starts_with("STR")))
+        || word & 0x3a00_0000 == 0x2800_0000
         || matches!(word & 0x1f80_0000, 0x1200_0000 | 0x1280_0000);
     let i = a64::AArch64 {
         endian,
         unsigned_immediates: unsigned && !signed_printer,
         ..Default::default()
     }
-    .decode_one(bytes, pc)
+    .decode_one(&data, pc)
     .ok()?;
+    if i.soft_fail && !matches!(stable, "STGPreIndex" | "STGPostIndex") {
+        return None;
+    }
     let m = i.mnemonic();
     let stem = m.split('.').next()?;
     let mut args = String::new();
@@ -30,7 +88,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
         .replace(" }", "}");
     let id = if m == "bfc" {
         A64.id("bfm")
-    } else if m == "mov" && i.encoding_name().starts_with("DUP") {
+    } else if m == "mov" && i.encoding_name().starts_with("DUP") && !stable.contains("_Z") {
         A64.id("dup")
     } else if m == "movz" {
         A64.id("mov")
@@ -38,7 +96,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
         A64.id(m).or_else(|| A64.id(stem))
     }?;
     let mut r = Record::new(id, 4, m, args);
-    r.raw = Some(i.raw_opcode());
+    r.raw = Some(stable_id);
     let reg = |x: a64::Register| A64.reg(x.name());
     r.reads = regset(&i.registers_read, reg);
     r.writes = regset(&i.registers_written, reg);
@@ -89,9 +147,55 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
             dst.shift.type_ = 0;
         }
         match op.value {
+            a64::OperandValue::Matrix {
+                tile,
+                slice,
+                offset,
+                ..
+            } => {
+                let t = if tile == a64::Register::ZA {
+                    10
+                } else {
+                    279 + u32::from(tile.0.saturating_sub(a64::Register::ZAB0.0))
+                };
+                dst.vas = 0;
+                if let Some(base) = slice {
+                    dst.type_ = ARM64_OP_SME_INDEX;
+                    dst.__bindgen_anon_1.sme_index = arm64_op_sme_index {
+                        reg: t,
+                        base: reg(base),
+                        disp: i32::from(offset),
+                    };
+                } else {
+                    dst.type_ = ARM64_OP_REG;
+                    dst.__bindgen_anon_1.reg = t;
+                }
+            }
+            a64::OperandValue::Predicate {
+                reg: v,
+                vector_select: Some(base),
+                index,
+            } => {
+                dst.vas = 0;
+                dst.type_ = ARM64_OP_SME_INDEX;
+                dst.__bindgen_anon_1.sme_index = arm64_op_sme_index {
+                    reg: reg(v),
+                    base: reg(base),
+                    disp: index,
+                };
+            }
+            a64::OperandValue::Predicate { reg: v, .. } => {
+                dst.type_ = ARM64_OP_REG;
+                dst.__bindgen_anon_1.reg = reg(v);
+                dst.vas = 0;
+            }
             a64::OperandValue::Register(v) => {
                 dst.type_ = ARM64_OP_REG;
                 let name = v.name().unwrap_or("");
+                if (name.starts_with('z') || name.starts_with('p')) && !op.list_member && m != "mov"
+                {
+                    dst.vas = 0;
+                }
                 dst.__bindgen_anon_1.reg = if op.vector_register
                     && name.len() > 1
                     && matches!(name.as_bytes()[0], b'd' | b'q' | b's' | b'h' | b'b')
@@ -114,6 +218,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
                 dst.__bindgen_anon_1.fp = v;
             }
             a64::OperandValue::Memory(v) => {
+                dst.vas = 0;
                 dst.type_ = ARM64_OP_MEM;
                 if v.base.is_none() && v.index.is_none() {
                     dst.type_ = ARM64_OP_IMM;
@@ -216,15 +321,6 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
     {
         add_hash_to_target(&mut r.args);
     }
-    if let Some((data, offset)) = r
-        .args
-        .rsplit_once("], #-0x")
-        .filter(|_| !matches!(stem, "ldp" | "stp" | "ldpsw"))
-    {
-        if let Ok(v) = u64::from_str_radix(offset, 16) {
-            r.args = format!("{data}], #0x{:x}", v.wrapping_neg());
-        }
-    }
     if matches!(stem, "prfm" | "prfum")
         && d.op_count > 0
         && d.operands[0].type_ == ARM64_OP_PREFETCH
@@ -262,7 +358,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
         && !r.args.contains("msl")
     {
         for op in &mut d.operands[..usize::from(d.op_count)] {
-            if op.shift.value == 0 {
+            if op.shift.value == 0 && op.shift.type_ <= 1 {
                 op.shift.type_ = 0;
             }
         }
@@ -288,7 +384,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
             .collect::<Vec<_>>()
             .join(", ");
     }
-    if stem == "ands" {
+    if stem == "ands" || (stem == "tst" && stable == "ANDSXri") {
         if let Some(a64::Operand {
             value: a64::OperandValue::Immediate(v),
             ..
@@ -358,14 +454,16 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
         if op.vector_index >= 0
             && op.vas == 13
             && (matches!(stem, "fmov" | "fmla" | "fmls" | "fmul" | "fmulx" | "dup")
-                || (stem == "mov" && i.encoding_name().starts_with("DUP")))
+                || (stem == "mov"
+                    && i.encoding_name().starts_with("DUP")
+                    && !stable.contains("_Z")))
         {
             op.vas = 0;
         }
     }
     match stem {
         "ret" | "retaa" | "retab" => r.group(3),
-        "b" | "cbnz" | "cbz" | "tbz" | "tbnz" => {
+        "b" | "bc" | "cbnz" | "cbz" | "tbz" | "tbnz" => {
             add_hash_to_target(&mut r.args);
             r.group(1);
             r.group(7);
@@ -388,5 +486,32 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
             }
         }
     }
+    release::finish(&mut r, &i, stable, word, recipe);
     Some(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stable_sysl_trace_and_invalid_pair_store() {
+        let w = 0xd52b7739_u32;
+        let insn = decode(&w.to_be_bytes(), 0, Endian::Big, true).unwrap();
+        assert_eq!(
+            (insn.mnemonic.as_str(), insn.args.as_str()),
+            ("sysl", "x25, #3, c7, c7, #1")
+        );
+        assert!(decode(&[0; 3], 0, Endian::Little, false).is_none());
+        assert!(decode(&0x69000000_u32.to_le_bytes(), 0, Endian::Little, false).is_none());
+    }
+
+    #[test]
+    fn scalable_logical_masks_use_the_released_element_width() {
+        let insn = decode(&0x05013799_u32.to_le_bytes(), 0, Endian::Little, false).unwrap();
+        assert_eq!(insn.args, "z25.b, z25.b, #0x55555555");
+        let d = unsafe { insn.detail.__bindgen_anon_1.arm64 };
+        assert_eq!(d.operands[2].type_, ARM64_OP_IMM);
+        assert_eq!(unsafe { d.operands[2].__bindgen_anon_1.imm }, 0x55555555);
+    }
 }

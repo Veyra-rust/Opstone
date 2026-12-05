@@ -9,7 +9,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | Stable ID | Architecture | Stable modes | C adapter |
 |---:|---|---|---|
 | 0 | ARM | A32, Thumb/Thumb-2, M-class, v8, little/big endian | Partial |
-| 1 | ARM64 | Little/big endian | Partial |
+| 1 | ARM64 | Little/big endian | Implemented. [Selectors, aliases, options and held-out comparisons](arm64-stable.md) |
 | 2 | MIPS | 32/64, microMIPS, MIPS2/3, MIPS32R6, little/big endian | Implemented. [Coverage and caveats](mips.md) |
 | 3 | x86 | 16/32/64 | Partial |
 | 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Implemented. [Reachable instructions and aliases](powerpc.md) |

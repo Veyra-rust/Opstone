@@ -6,7 +6,7 @@ from functools import lru_cache
 
 @lru_cache(maxsize=1)
 def leaf_inputs(path, jump_bytes=2):
-    text = path.read_text()
+    text = re.sub(r"/\* 0x[0-9a-fA-F]+ \*/", "", path.read_text())
     output = {}
     for name, table in re.findall(r"DecoderTable(\w+)\[\] = \{(.*?)\};", text, re.S):
         ops = {}
@@ -42,7 +42,12 @@ def leaf_inputs(path, jump_bytes=2):
                 v = immediate << start
                 if (value ^ v) & (mask & m) == 0:
                     pending.append((end, mask | m, value | v, shift, width))
-            elif op == "Decode":
+            elif op == "SoftFail":
+                pending.append((end, mask, value, shift, width))
+            elif op in ("Decode", "TryDecode"):
+                if op == "TryDecode":
+                    skip = int.from_bytes(bytes(args[-jump_bytes:]), "little")
+                    pending.append((end + skip, mask, value, shift, width))
                 for varied in (0, 0x012A5500, 0xA5193799, 0xFFFFFFFF):
                     words.add(value | (varied & ~mask))
             elif op != "Fail":

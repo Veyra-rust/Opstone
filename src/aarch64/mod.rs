@@ -1,5 +1,7 @@
 //! AArch64 little- and big-endian instruction decoding.
 mod aliases;
+#[cfg(feature = "capstone5")]
+mod capstone5;
 mod decode;
 mod detail;
 mod metadata;
@@ -117,6 +119,13 @@ impl InstructionSize for Instruction {
         4
     }
 }
+/// Return the encoding selected by the ARM64 decision tables in Capstone 5.0.9.
+/// Additional dynamic operand constraints are checked when constructing an instruction.
+#[cfg(feature = "capstone5")]
+pub fn capstone5_encoding(word: u32) -> Option<(u16, &'static str)> {
+    capstone5::opcode(word)
+}
+
 impl Instruction {
     pub fn size(&self) -> usize {
         4

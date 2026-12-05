@@ -790,13 +790,15 @@ pub(super) fn decode(
         }
     }
     if let Some(index) = r.raw {
-        let table = match arch {
-            1 => encodings::ARM64,
-            3 => encodings::X86,
-            _ => &[],
+        let entry = match arch {
+            1 => aarch64_stable::encoding(index),
+            3 => encodings::X86
+                .get(usize::from(index))
+                .filter(|&&v| v != 0)
+                .map(|&row| &encodings::METADATA[usize::from(row)]),
+            _ => None,
         };
-        if let Some(&row) = table.get(usize::from(index)).filter(|&&v| v != 0) {
-            let EncodingMeta(read, write, groups, access) = &encodings::METADATA[usize::from(row)];
+        if let Some(EncodingMeta(read, write, groups, access)) = entry {
             r.detail.regs_read_count = 0;
             r.detail.regs_write_count = 0;
             r.detail.groups_count = 0;
