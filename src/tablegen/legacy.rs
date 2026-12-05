@@ -36,12 +36,14 @@ pub(crate) enum Cond {
     IsImm(u8),
     Reg(u8, u16),
     Imm(u8, i64),
+    SameReg(u8, u8),
     Class(u8, &'static [u16]),
 }
 impl Cond {
     pub(crate) fn matches(&self, r: &[Raw]) -> bool {
         let at = |i: u8| r.get(i as usize).copied();
         match *self {
+            Self::SameReg(i, j) => at(i).and_then(Raw::reg).is_some() && at(i) == at(j),
             Self::Count(n) => r.len() == usize::from(n),
             Self::IsReg(i) => at(i).and_then(Raw::reg).is_some(),
             Self::IsImm(i) => at(i).and_then(Raw::imm).is_some(),

@@ -26,6 +26,9 @@ static int run_stream_modes(cs_arch arch, const cs_mode *modes, size_t nmode, si
     if (cs_option(handles[m], CS_OPT_SKIPDATA,
                   flags & 4 ? CS_OPT_ON : CS_OPT_OFF))
       return EXIT_FAILURE;
+    if (arch == CS_ARCH_PPC && cs_option(handles[m], CS_OPT_SYNTAX,
+        flags & 16 ? CS_OPT_SYNTAX_NOREGNAME : CS_OPT_SYNTAX_DEFAULT))
+      return EXIT_FAILURE;
     if (flags & 1) {
       while ((!limit || count < limit) &&
              cs_disasm_iter(handles[m], &next, &remaining, &pc, slots[m])) {

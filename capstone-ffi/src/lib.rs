@@ -10,6 +10,7 @@ mod callback_print;
 mod evm;
 mod m680x;
 mod mips;
+mod powerpc;
 mod mos;
 mod names;
 mod riscv;
@@ -189,6 +190,10 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
     let result = match option {
         1 | 3 if cfg.arch == 13 => OPTION,
         1 if cfg.arch == 2 => OPTION,
+        1 if cfg.arch == 4 => {
+            cfg.syntax = value;
+            OK
+        }
         1 if cfg.arch == 5 => OK,
         1 if matches!(cfg.arch, 10 | 16) => OK,
         1 if matches!(cfg.arch, 0 | 1 | 6 | 7 | 9 | 11 | 14 | 15 | 17)
@@ -313,7 +318,7 @@ fn next(
     } else {
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
-            0..=2 | 5 => 4,
+            0..=2 | 4 | 5 => 4,
             6 | 7 | 16 | 17 => 2,
             9 => 4,
             14 => 8,
@@ -424,7 +429,7 @@ pub unsafe extern "C" fn cs_disasm_iter(
     let Some((r, e, advance)) = next(&cfg, &h.state, h.heap, data, 0, *address) else {
         return false;
     };
-    if !allocation::replace(slot, r, e) {
+    if !allocation::replace(slot, r, e, cfg.arch) {
         return false;
     }
     *code = (*code).add(advance);
@@ -566,6 +571,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             0 => d.arm.op_count,
             1 => d.arm64.op_count,
             2 => d.mips.op_count,
+            4 => d.ppc.op_count,
             5 => d.sparc.op_count,
             6 => d.sysz.op_count,
             7 => d.xcore.op_count,
@@ -585,6 +591,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 0 => d.arm.operands.get(i).map(|o| o.type_),
                 1 => d.arm64.operands.get(i).map(|o| o.type_),
                 2 => d.mips.operands.get(i).map(|o| o.type_),
+                4 => d.ppc.operands.get(i).map(|o| o.type_),
                 5 => d.sparc.operands.get(i).map(|o| o.type_),
                 6 => d.sysz.operands.get(i).map(|o| o.type_),
                 7 => d.xcore.operands.get(i).map(|o| o.type_),

@@ -259,6 +259,13 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         "sparc" => bench(path, rounds, opstone::sparc::Sparc::default(), |i| {
             (usize::from(i.id.0) + i.operands.len(),i.implicit_reads().count()+i.implicit_writes().count())
         }),
+        "powerpc" => bench(
+            path,
+            rounds,
+            opstone::powerpc::PowerPc::new(opstone::powerpc::Mode::PPC64, Endian::Big),
+            |i| (usize::from(i.id.0) + i.operands.len(),
+                 i.implicit_reads().count() + i.implicit_writes().count()),
+        ),
         "mips32" => bench(
             path,
             rounds,

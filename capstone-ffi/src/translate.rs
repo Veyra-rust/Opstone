@@ -97,6 +97,9 @@ static ARM: Names = Names::new(ARM_INSN, ARM_REG, ARM_GROUP);
 static A64: Names = Names::new(ARM64_INSN, ARM64_REG, ARM64_GROUP);
 #[allow(dead_code)]
 pub(crate) static MOS: Names = Names::new(MOS_INSN, MOS_REG, MOS_GROUP);
+#[path = "powerpc_names.rs"]
+mod powerpc_names;
+static POWERPC: Names = Names::new(powerpc_names::INS, powerpc_names::REG, powerpc_names::GRP);
 #[path = "mips_names.rs"]
 mod mips_names;
 static MIPS: Names = Names::new(mips_names::INS, mips_names::REG, mips_names::GRP);
@@ -140,6 +143,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         1 => Some(&A64),
         2 => Some(&MIPS),
         3 => Some(&X86),
+        4 => Some(&POWERPC),
         5 => Some(&SPARC),
         6 => Some(&SYSTEMZ),
         7 => Some(&XCORE),
@@ -161,6 +165,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         1 => mode & !0x8000_0000 == 0,
         2 => mode & !0x8000_00fc == 0,
         3 => mode & !14 == 0,
+        4 => mode & !0x8000_009c == 0,
         5 => mode & !0x8000_0010 == 0,
         6 | 7 | 9 => mode & !0x8000_0000 == 0,
         10 => opstone::m680x::Cpu::from_mode(mode).is_some(),
@@ -747,6 +752,7 @@ pub(super) fn decode(
         13 => crate::wasm::decode(bytes, pc),
         14 => crate::bpf::decode(bytes, pc, mode, endian),
         2 => crate::mips::decode(bytes, pc, mode, endian),
+        4 => crate::powerpc::decode(bytes, pc, mode, endian, syntax),
         5 => crate::sparc::decode(bytes, pc, mode),
         15 => crate::riscv::decode(bytes, pc, mode),
         17 => crate::tricore::decode(bytes, pc, mode),

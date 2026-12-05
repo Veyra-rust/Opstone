@@ -75,6 +75,11 @@ the license texts in the documentation or accompanying materials for binary
 redistributions. The BSD and NCSA terms restrict use of contributor names
 for endorsement. The license texts contain the complete terms.
 
+PowerPC selection tables, writer layouts, alias predicates, public names and
+operand recipes derive from arch/PowerPC and the PPC public constants in
+Capstone 5.0.9. Opstone implements the decoder and printer in Rust. The
+Capstone and LLVM attribution and license texts above apply.
+
 The SystemZ selection tables, operand recipes, register classes, writer layouts
 and stable public names derive from arch/SystemZ and the SystemZ constants in
 Capstone 5.0.9. The Capstone and LLVM attribution and licenses above apply.

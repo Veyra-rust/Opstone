@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 tools/stable/gen_mips.py target/capstone-git --check
           python3 tools/stable/gen_m680x.py target/capstone-git --check
+          python3 tools/stable/gen_powerpc.py target/capstone-git --check
           python3 tools/stable/gen_systemz.py target/capstone-git --check
           python3 tools/stable/gen_tricore.py target/capstone-git --check
           python3 tools/stable/gen_tms320c64x.py target/capstone-git --check
@@ -76,6 +77,8 @@ jobs:
         run: python3 capstone-ffi/tools/check_mips.py
       - name: Compare TMS320C64x detail, text and streams
         run: python3 capstone-ffi/tools/check_tms320c64x.py
+      - name: Compare PowerPC profiles, branches and aliases
+        run: python3 capstone-ffi/tools/check_powerpc.py
       - name: Compare SystemZ instruction widths and public records
         run: python3 capstone-ffi/tools/check_systemz.py
       - name: Compare all seven TriCore CPU profiles
@@ -90,6 +93,7 @@ jobs:
             target/stable-abi/mips/summary.json
             target/stable-abi/sh/summary.json
             target/stable-abi/m680x/summary.json
+            target/stable-abi/powerpc/summary.json
             target/stable-abi/systemz/summary.json
             target/stable-abi/tricore/summary.json
             target/stable-abi/tms320c64x/summary.json

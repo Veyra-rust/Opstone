@@ -9,6 +9,7 @@ pub mod evm;
 pub mod m680x;
 pub mod mips;
 pub mod mos65xx;
+pub mod powerpc;
 pub mod riscv;
 pub mod sh;
 pub mod sparc;

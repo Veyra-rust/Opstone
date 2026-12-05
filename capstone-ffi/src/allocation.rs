@@ -284,6 +284,7 @@ pub(super) fn replace(
     slot: *mut cs_insn,
     mut row: cs_insn,
     detail: Option<Box<cs_detail>>,
+    arch: u32,
 ) -> bool {
     let allocations = lock(&BLOCKS);
     let Some(a) = allocations.get(&(slot as usize)) else {
@@ -295,7 +296,13 @@ pub(super) fn replace(
     match (stored, detail) {
         (Some(b), value) => {
             row.detail = b.address as *mut cs_detail;
-            if let Some(d) = value {
+            if let Some(mut d) = value {
+                if arch == 4 {
+                    // The registered slot is allocated and initialized while BLOCKS is locked.
+                    unsafe {
+                        crate::powerpc::post_iter(row.id, &mut d, &(*slot).mnemonic);
+                    }
+                }
                 unsafe {
                     row.detail.write(*d);
                 }

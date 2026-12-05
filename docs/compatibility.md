@@ -12,7 +12,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 1 | ARM64 | Little/big endian | Partial |
 | 2 | MIPS | 32/64, microMIPS, MIPS2/3, MIPS32R6, little/big endian | Implemented. [Coverage and caveats](mips.md) |
 | 3 | x86 | 16/32/64 | Partial |
-| 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Missing |
+| 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Implemented. [Reachable instructions and aliases](powerpc.md) |
 | 5 | SPARC | Default, big endian, V9 | Implemented. [Corpus and caveats](sparc.md) |
 | 6 | SystemZ | Default, big endian | Implemented. [Coverage, aliases and timings](systemz.md) |
 | 7 | XCore | Default, big endian | Implemented |
