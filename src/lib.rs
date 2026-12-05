@@ -72,6 +72,17 @@ pub struct StreamState {
 }
 
 impl StreamState {
+    /// The 5.0.9 C iterator carries pending Thumb predicates on its handle
+    /// across caller-selected addresses. Its bulk decoder resets the handle
+    /// at the start of each call.
+    #[cfg(feature = "capstone5")]
+    #[doc(hidden)]
+    pub fn continue_capstone5_at(&mut self, address: u64) {
+        if self.thumb_next.is_some() {
+            self.thumb_next = Some(address);
+        }
+    }
+
     /// Advance over a soft-failed Thumb instruction while preserving pending
     /// predicate slots. This supports consumers whose reference accepts such
     /// instructions without consuming a slot. A discontinuous address leaves

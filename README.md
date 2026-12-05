@@ -123,13 +123,13 @@ The decoder generator extracts the two decision tables, operand programs, regist
 
 ## Compatibility scope
 
-The compatibility target is the full-detail AArch64 backend at the recorded commit. Capstone's default non-Apple feature predicates accept extensions from several CPU generations. Opstone follows that behavior and separately gates the Apple encodings. Successful disassembly therefore describes the instruction encoding; CPU-specific execution support needs a separate feature check.
+The Rust AArch64 backend follows the full-detail decoder at the recorded development commit. Capstone's default non-Apple feature predicates accept extensions from several CPU generations. Opstone follows that behavior and separately gates the Apple encodings. Successful disassembly therefore describes the instruction encoding; CPU-specific execution support needs a separate feature check.
 
-The Rust API uses owned values, optional fields and typed decode errors. It preserves numeric operand and instruction identifiers wherever a public ID exists. A real-operand record can include the reference's empty operand slot (`OperandValue::Invalid`), or an alias-specific register access in addition to the encoded operands. Instruction-group enumeration, skip-data callbacks and the Capstone C ABI are outside this milestone. The tests compare the record fields listed in the verification procedure.
+The Rust API uses owned values, optional fields and typed decode errors. It preserves numeric operand and instruction identifiers wherever a public ID exists. A real-operand record can include the reference's empty operand slot (`OperandValue::Invalid`), or an alias-specific register access in addition to the encoded operands. The separate C library targets Capstone 5.0.9. It implements instruction-group queries, skip-data callbacks and bulk and iterator disassembly across the release’s 18 architectures. The compatibility inventory records the measured coverage and remaining differences. [C API inventory](docs/stable-public-inventory.md) · [Architecture coverage](docs/compatibility.md)
 
 ## Backend implementation
 
-The three backends share the iterator, typed errors and output interfaces. Both Arm backends use the same interpreter for LLVM disassembler table bytecode. x86 selects an opcode using prefix attributes, opcode maps and ModR/M decisions, then decodes operands and applies the Intel writer recipe. The AArch32 backend decodes ARM, 16-bit Thumb and 32-bit Thumb forms and tracks IT state per stream.
+The AArch64, AArch32 and x86 backends share the iterator, typed errors and output interfaces. Both Arm backends use the same interpreter for LLVM disassembler table bytecode. x86 selects an opcode using prefix attributes, opcode maps and ModR/M decisions, then decodes operands and applies the Intel writer recipe. The AArch32 backend decodes ARM, 16-bit Thumb and 32-bit Thumb forms and tracks IT state per stream.
 
 Rebuild the x86 and AArch32 tables from pinned Git objects with the commands below. The generators read public headers, opcode and register mappings, disassembler tables, and assembly printer or operand descriptions. Generation uses Python 3 and a C compiler. The library uses only Rust at build and run time.
 

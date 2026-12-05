@@ -80,11 +80,9 @@ fn empty_detail() -> Box<cs_detail> {
 }
 #[no_mangle]
 pub unsafe extern "C" fn cs_version(major: *mut c_int, minor: *mut c_int) -> u32 {
-    if let Some(m) = major.as_mut() {
-        *m = 5;
-    }
-    if let Some(m) = minor.as_mut() {
-        *m = 0;
+    if !major.is_null() && !minor.is_null() {
+        major.write(5);
+        minor.write(0);
     }
     5 << 8
 }
@@ -194,16 +192,19 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         return options::rename(&h, (value as *const cs_opt_mnem).as_ref());
     }
     let mut cfg = lock(&h.config);
+    // cs_mode is a 32-bit enum. The common disallowed-bit mask tests
+    // that field when the option value is passed through size_t.
+    let mode = value as u32;
     let result = match option {
         1 | 3 if cfg.arch == 13 => OPTION,
         1 if cfg.arch == 8 => OK,
         1 if cfg.arch == 9 => {
-            cfg.syntax |= value;
+            cfg.syntax |= (value as u32) as usize;
             OK
         }
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 4 => {
-            cfg.syntax = value;
+            cfg.syntax = (value as u32) as usize;
             OK
         }
         1 if cfg.arch == 5 => OK,
@@ -213,29 +214,29 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
             || (cfg.arch == 12 && value == 5) =>
         {
-            cfg.syntax = value;
+            cfg.syntax = (value as u32) as usize;
             OK
         }
         2 => {
-            cfg.detail = value != 0;
+            cfg.detail = value as u32 != 0;
             OK
         }
-        3 if cfg.arch == 16 && value & !0x8000_00fe == 0 => OK,
-        3 if cfg.arch == 10 && value & !0x7fe == 0 => OK,
-        3 if cfg.arch == 11 || (matches!(cfg.arch, 6 | 7) && value & !0x8000_0000 == 0) => OK,
-        3 if cfg.arch == 2 && value & !0x8000_00fc == 0 => {
-            cfg.mode = value as u32 | if value & 64 != 0 { 4 } else { 0 };
+        3 if cfg.arch == 16 && mode & !0x8000_00fe == 0 => OK,
+        3 if cfg.arch == 10 && mode & !0x7fe == 0 => OK,
+        3 if cfg.arch == 11 || (matches!(cfg.arch, 6 | 7) && mode & !0x8000_0000 == 0) => OK,
+        3 if cfg.arch == 2 && mode & !0x8000_00fc == 0 => {
+            cfg.mode = mode | if mode & 64 != 0 { 4 } else { 0 };
             OK
         }
-        3 if cfg.arch == 9 && value & !0x8000_0000 == 0 => {
-            cfg.mode |= value as u32;
+        3 if cfg.arch == 9 && mode & !0x8000_0000 == 0 => {
+            cfg.mode |= mode;
             OK
         }
-        3 if cfg.arch == 8 && value & !0x8000_007e == 0 => OK,
-        3 if cfg.arch == 17 && value & !0xfe == 0 => OK,
-        3 if cfg.arch == 15 && value & !7 == 0 => OK,
-        3 if value <= u32::MAX as usize && translate::valid_mode(cfg.arch, value as u32) => {
-            cfg.mode = if cfg.arch == 12 && value == 0 {
+        3 if cfg.arch == 8 && mode & !0x8000_007e == 0 => OK,
+        3 if cfg.arch == 17 && mode & !0xfe == 0 => OK,
+        3 if cfg.arch == 15 && mode & !7 == 0 => OK,
+        3 if translate::valid_mode(cfg.arch, mode) => {
+            cfg.mode = if cfg.arch == 12 && mode == 0 {
                 // Stable MOS retains its selected CPU while clearing the long-width flags.
                 if cfg.mode & 0x70 != 0 {
                     16
@@ -243,7 +244,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
                     cfg.mode
                 }
             } else {
-                value as u32
+                mode
             };
             OK
         }
@@ -264,7 +265,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             OK
         }
         8 => {
-            cfg.unsigned = value != 0;
+            cfg.unsigned = value as u32 != 0;
             OK
         }
         1 => OPTION,
@@ -310,7 +311,13 @@ fn next(
     if remaining.is_empty() {
         return None;
     }
-    let rec = translate::decode(cfg, remaining, pc, &mut lock(state));
+    let rec = {
+        let mut state = lock(state);
+        if cfg.arch == 0 {
+            state.continue_capstone5_at(pc);
+        }
+        translate::decode(cfg, remaining, pc, &mut state)
+    };
     let mut slot = empty_insn();
     slot.address = pc;
     let (n, extra, skipped) = if let Some(mut rec) = rec {
@@ -389,21 +396,23 @@ pub unsafe extern "C" fn cs_disasm(
     let Some(out) = out.as_mut() else {
         return 0;
     };
-    *out = ptr::null_mut();
     let Some(h) = engine(handle) else {
         return 0;
     };
+    *out = ptr::null_mut();
     h.err.store(OK, Ordering::Relaxed);
     let Some(code) = bytes(code, size) else {
         return 0;
     };
     let cfg = lock(&h.config).clone();
-    let state = Mutex::default();
+    if cfg.arch == 0 {
+        *lock(&h.state) = StreamState::default();
+    }
     let mut offset = 0;
     let records = std::iter::from_fn(|| {
         let (row, detail, advance) = next(
             &cfg,
-            &state,
+            &h.state,
             h.heap,
             code,
             offset,
@@ -452,6 +461,10 @@ pub unsafe extern "C" fn cs_disasm_iter(
     let Some(data) = bytes(*code, *size) else {
         return false;
     };
+    if slot.is_null() {
+        return false;
+    }
+    ptr::addr_of_mut!((*slot).address).write(*address);
     let Some((r, e, advance)) = next(&cfg, &h.state, h.heap, data, 0, *address, true) else {
         return false;
     };
@@ -471,10 +484,12 @@ fn name(handle: usize, id: u32, kind: char) -> *const c_char {
                 return Some([c"r9", c"r10", c"r11", c"r12"][(id - 75) as usize]);
             }
             if cfg.arch == 3 && kind == 'r' && id == 25 {
-                return Some(match cfg.mode {
-                    2 => c"flags",
-                    8 => c"rflags",
-                    _ => c"eflags",
+                return Some(if cfg.mode & 4 != 0 {
+                    c"eflags"
+                } else if cfg.mode & 8 != 0 {
+                    c"rflags"
+                } else {
+                    c"flags"
                 });
             }
             if cfg.arch == 14 && cfg.mode & 1 != 0 {
@@ -560,6 +575,9 @@ pub unsafe extern "C" fn cs_regs_access(
     written: *mut u16,
     nwritten: *mut u8,
 ) -> u32 {
+    if h == 0 {
+        return u32::MAX;
+    }
     if read.is_null() || written.is_null() || nread.is_null() || nwritten.is_null() {
         return DETAIL;
     }

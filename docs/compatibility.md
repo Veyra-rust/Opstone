@@ -33,6 +33,8 @@ The development checkout adds Alpha, HPPA, LoongArch, Xtensa and ARC. It renames
 
 ## C API and options
 
+All 1,352,669 stable public API observations matched across 1,777 accepted architecture and mode combinations. The inventory includes every declared public name, mode and syntax variants, option errors and mixed bulk/iterator Thumb state. [Full public API inventory](stable-public-inventory.md)
+
 All 20 public `cs_*` functions are exported. The library implements version, support, open, close, errno, strerror, option, bulk disassembly, reusable iterator slots, allocation and free, name lookups, implicit register/group queries, aggregate register access, and operand count/index. An incomplete architecture set makes `cs_support(CS_ARCH_ALL)` false. MOS65XX exposes its implicit registers in `cs_detail` and returns `CS_ERR_ARCH` for aggregate `cs_regs_access`, as the stable engine does.
 
 | Stable option | Implemented behavior and limits |

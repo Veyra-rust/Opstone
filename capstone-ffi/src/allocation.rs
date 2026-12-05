@@ -283,39 +283,32 @@ pub(super) fn release(p: *mut cs_insn) {
     let owner = lock(&BLOCKS).remove(&(p as usize));
     drop(owner);
 }
-pub(super) fn replace(
+/// Fill a caller-supplied iterator record. The caller retains ownership of
+/// the slot and its attached detail buffer for the duration of the call.
+pub(super) unsafe fn replace(
     slot: *mut cs_insn,
-    mut row: cs_insn,
+    row: cs_insn,
     detail: Option<Box<cs_detail>>,
     arch: u32,
 ) -> bool {
-    let allocations = lock(&BLOCKS);
-    let Some(a) = allocations.get(&(slot as usize)) else {
-        return false;
-    };
-    let Some(stored) = a.details.first() else {
-        return false;
-    };
-    match (stored, detail) {
-        (Some(b), value) => {
-            row.detail = b.address as *mut cs_detail;
-            if let Some(mut d) = value {
-                if arch == 4 {
-                    // The registered slot is allocated and initialized while BLOCKS is locked.
-                    unsafe {
-                        crate::powerpc::post_iter(row.id, &mut d, &(*slot).mnemonic);
-                    }
-                }
-                unsafe {
-                    row.detail.write(*d);
-                }
-            }
+    if let Some(mut detail) = detail {
+        let dst = unsafe { ptr::addr_of!((*slot).detail).read() };
+        if dst.is_null() {
+            return false;
         }
-        (None, Some(_)) => return false,
-        (None, None) => row.detail = ptr::null_mut(),
+        if arch == 4 {
+            unsafe { crate::powerpc::post_iter(row.id, &mut detail, &(*slot).mnemonic) };
+        }
+        unsafe { dst.write(*detail) };
     }
+    // cs_insn::detail is last. Preserve it even when details are disabled
+    // and the caller has supplied storage without initializing that field.
     unsafe {
-        slot.write(row);
+        ptr::copy_nonoverlapping(
+            ptr::from_ref(&row).cast::<u8>(),
+            slot.cast::<u8>(),
+            std::mem::offset_of!(cs_insn, detail),
+        );
     }
     true
 }

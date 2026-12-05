@@ -1,0 +1,27 @@
+# Capstone 5.0.9 public API inventory
+
+On arm64 macOS, Opstone and the pinned full 5.0.9 build matched on **1,352,669 public C observations**. The same C client linked separately against each static library. Each row compares the returned status and observable outputs, including exact name strings, null pointers and per-handle errors.
+
+| Operation | Compared observations |
+| --- | ---: |
+| Open architecture and mode | 74,145 |
+| Set mode through `cs_option` | 148,284 |
+| Other scalar option calls | 227,456 |
+| Pointer-based skip-data and mnemonic setup | 3,554 |
+| Instruction, register and group names | 898,825 |
+| Version, support, errors, record queries and iterator state | 405 |
+
+For each of the 18 architectures, the client opens every subset of the 12 bits used by the release header, each remaining bit individually, and mixed invalid controls. All **1,777 accepted architecture/mode pairs** then run through option and name queries. Mode setting uses both the ordinary 32-bit value and a value with bit 32 set on 64-bit hosts. Capstone takes this option as `size_t` and tests the low 32-bit `cs_mode` mask. On 32-bit hosts the wider controls are omitted.
+
+The name scan covers the complete numeric instruction, register and group intervals in the shipped headers, including aliases, empty entries and reserved holes. It checks all accepted modes, all six syntax settings for ARM's register aliases, and out-of-range sentinels. TriCore's reference register-name routine addresses its table by subtracting one from the register number, with a defined domain of 1 through `TRICORE_REG_ENDING - 1`. The equality count covers that entire interval. Five separate Rust-side controls verify null results for invalid TriCore register numbers.
+
+The state controls compare the sticky error and cursor after a failed decode and an empty input, wraparound addresses, caller-owned and library-allocated iterator buffers, and mixes of bulk and iterator calls on a Thumb handle. A nonempty failed iterator attempt stores the attempted address in the slot. The 5.0.9 bulk decoder resets the handle's Thumb IT state on entry. Its iterator continues the pending predicate at the caller's next address. The native Rust iterator has its own documented stream behavior.
+
+After building the reference and Rust library, run the strict checker and the allocator/option controls.
+
+```sh
+python3 capstone-ffi/tools/inventory.py
+python3 capstone-ffi/tools/check_runtime.py
+```
+
+The inventory writes category counts and the first 30 mismatches per category to `target/stable-abi/public-inventory/`. It exits unsuccessfully on any difference. Instruction-field coverage and performance are measured in the individual architecture reports. [Stable compatibility results](compatibility.md)
