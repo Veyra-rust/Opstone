@@ -3,7 +3,7 @@ name = "opstone"
 version = "0.1.0"
 edition = "2021"
 description = "Native Rust disassembly with structured AArch64 operands"
-license-file = "NOTICE"
+license = "BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception) AND NCSA"
 publish = false
 
 [lib]

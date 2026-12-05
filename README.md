@@ -79,3 +79,9 @@ The Rust API uses owned values, optional fields and typed decode errors. It pres
 The `Backend` and `InstructionSize` traits, address-aware iterator and error model can serve a variable-width backend. A new backend chooses its record and reports each instruction's size. The tests exercise termination on failure and address wraparound. The oracle protocol, per-field comparison and benchmark driver can be reused with an architecture-specific record adapter and corpus.
 
 An architecture with LLVM TableGen input can use the same approach to decision tables and typed formatter recipes. Its public IDs, feature predicates, operand decoders, register classes, alias precedence and detail rules need their own generator inputs and tests. The AArch64 fixture results specifically depend on treating display operands and real operands as distinct views.
+
+## License
+
+Original Opstone code is licensed under BSD-3-Clause. You can use, modify, and redistribute it, including in commercial projects, under the terms in [LICENSE](LICENSE).
+
+Capstone and LLVM portions carry their respective licenses. Attribution and redistribution terms are documented in [NOTICE](NOTICE) and [licenses/](licenses/).

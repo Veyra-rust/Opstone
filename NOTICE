@@ -1,5 +1,7 @@
 Opstone AArch64 third-party notices
 
+Original Opstone code is licensed under BSD-3-Clause. See LICENSE.
+
 This crate contains tables derived from capstone-engine/capstone, commit
 3fac3cfada378a610c23c39cc027df449c27f5be, and Rust adaptations of its
 AArch64 disassembler, addressing modes, printer, alias and metadata logic.
