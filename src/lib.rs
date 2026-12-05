@@ -4,6 +4,7 @@ use std::{error::Error, fmt, iter::FusedIterator};
 
 pub mod aarch64;
 pub mod arm;
+pub mod assembly;
 pub mod bpf;
 pub mod evm;
 pub mod m68k;

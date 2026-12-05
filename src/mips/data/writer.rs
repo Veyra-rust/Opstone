@@ -1788,3 +1788,4 @@ pub(super) const OPS: &[Desc] = &[
     Desc("XORi_MM",621,&[],&[],&[139],Layout("xori",&[Piece::Operand(0),Piece::Text(", "),Piece::Operand(1),Piece::Text(", "),Piece::UnsignedImm(2)]),&[]),
     Desc("XorRxRxRy16",619,&[],&[],&[140],Layout("xor",&[Piece::Operand(0),Piece::Text(", "),Piece::Operand(2)]),&[]),
 ];
+pub(super) const MANUAL_FROM:&[(u16,usize)] = &[(181,1),(185,1),(206,0),(207,0),(214,0),(219,0),(273,0),(274,0),(889,1),(891,1),(1274,0),(1275,0),(1277,0),(1285,0)];

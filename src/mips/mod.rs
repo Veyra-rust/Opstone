@@ -1,5 +1,6 @@
 //! MIPS and microMIPS as implemented by the stable Capstone 5.0.9 decoder.
-use crate::tablegen::legacy::{number, Cond, Raw};
+use crate::assembly::AssemblyPart;
+use crate::tablegen::legacy::{Cond, Raw};
 use crate::{tablegen, Backend, DecodeError, Endian, InstructionSize};
 use std::fmt::{self, Write};
 #[path = "data/classes.rs"]
@@ -104,10 +105,13 @@ impl Raw {
             Self::Imm(n) => Operand::Immediate(n),
         }
     }
-    fn render(self, w: &mut impl Write) -> fmt::Result {
+    fn mips_part(self) -> AssemblyPart {
         match self {
-            Self::Reg(r) => write!(w, "${}", classes::RAW_NAMES.get(r as usize).unwrap_or(&"")),
-            Self::Imm(n) => number(n, w),
+            Self::Reg(r) => AssemblyPart::Register {
+                prefix: '$',
+                name: classes::RAW_NAMES.get(r as usize).copied().unwrap_or(""),
+            },
+            Self::Imm(n) => AssemblyPart::Integer(n),
         }
     }
 }
@@ -147,6 +151,13 @@ const FCC: [&str; 16] = [
     "le", "ngt",
 ];
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AliasStyle {
+    None,
+    Generated,
+    Manual,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Instruction {
     pub id: InstructionId,
     pub size: u8,
@@ -154,6 +165,7 @@ pub struct Instruction {
     pub operands: Vec<Operand>,
     uid: u16,
     layout: &'static Layout,
+    pub alias_style: AliasStyle,
     mnemonic: std::borrow::Cow<'static, str>,
     raw: Vec<Raw>,
 }
@@ -226,38 +238,45 @@ impl Instruction {
         Some(out)
     }
     pub fn write_operands(&self, w: &mut impl Write) -> fmt::Result {
+        self.visit_operands(|p| p.write(w))
+    }
+    pub fn visit_operands(&self, mut emit: impl FnMut(AssemblyPart) -> fmt::Result) -> fmt::Result {
         let at = |i: u8| self.raw.get(i as usize).copied().ok_or(fmt::Error);
         for p in self.layout.1 {
             match *p {
-                Piece::Text(s) => w.write_str(s)?,
+                Piece::Text(s) => emit(if self.alias_style == AliasStyle::Generated {
+                    AssemblyPart::AliasLiteral(s)
+                } else {
+                    AssemblyPart::Literal(s)
+                })?,
                 Piece::Operand(i) | Piece::UnsignedImm(i) | Piece::RegisterPair(i) => {
-                    at(i)?.render(w)?
+                    emit(at(i)?.mips_part())?
                 }
                 Piece::UnsignedImm8(i) => match at(i)? {
-                    Raw::Imm(n) => number(n as u8 as i64, w)?,
-                    r => r.render(w)?,
+                    Raw::Imm(n) => emit(AssemblyPart::UnsignedByte(n as u8))?,
+                    r => emit(r.mips_part())?,
                 },
                 Piece::RegisterList(i) => {
                     for (idx, r) in self.list(i).iter().enumerate() {
                         if idx > 0 {
-                            w.write_str(", ")?;
+                            emit(AssemblyPart::Literal(", "))?;
                         }
-                        r.render(w)?;
+                        emit(r.mips_part())?;
                     }
                 }
                 Piece::MemOperand(i) => {
                     let (r, n) = self.memory(i).ok_or(fmt::Error)?;
                     if n != 0 {
-                        number(n, w)?;
+                        emit(AssemblyPart::Integer(n))?;
                     }
-                    w.write_char('(')?;
-                    Raw::Reg(r).render(w)?;
-                    w.write_char(')')?;
+                    emit(AssemblyPart::Literal("("))?;
+                    emit(Raw::Reg(r).mips_part())?;
+                    emit(AssemblyPart::Literal(")"))?;
                 }
                 Piece::MemOperandEA(i) => {
-                    at(i)?.render(w)?;
-                    w.write_str(", ")?;
-                    at(i + 1)?.render(w)?;
+                    emit(at(i)?.mips_part())?;
+                    emit(AssemblyPart::Literal(", "))?;
+                    emit(at(i + 1)?.mips_part())?;
                 }
             }
         }
@@ -350,11 +369,25 @@ impl Backend for Mips {
             (4, found.ok_or(DecodeError::Invalid { address })?)
         };
         let desc = raw(uid);
-        let (layout, id) = desc
+        let (layout, id, alias_style) = desc
             .6
             .iter()
-            .find(|a| a.0.iter().all(|c| c.matches(&values)))
-            .map_or((&desc.5, desc.1), |a| (&a.1, a.2));
+            .enumerate()
+            .find(|(_, a)| a.0.iter().all(|c| c.matches(&values)))
+            .map_or((&desc.5, desc.1, AliasStyle::None), |(index, a)| {
+                let manual = writer::MANUAL_FROM
+                    .binary_search_by_key(&uid, |&(id, _)| id)
+                    .is_ok_and(|i| index >= writer::MANUAL_FROM[i].1);
+                (
+                    &a.1,
+                    a.2,
+                    if manual {
+                        AliasStyle::Manual
+                    } else {
+                        AliasStyle::Generated
+                    },
+                )
+            });
         let mut mnemonic = std::borrow::Cow::Borrowed(layout.0);
         if layout.0.contains("@FCCOperand_2@") {
             let c = values
@@ -373,6 +406,7 @@ impl Backend for Mips {
             operands: Vec::new(),
             uid,
             layout,
+            alias_style,
             mnemonic,
             raw: values,
         };

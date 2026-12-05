@@ -60,6 +60,7 @@ macro_rules! emit {
 
 #[path = "callbacks_dsp.rs"]
 mod dsp;
+mod mips_sparc;
 mod numeric;
 mod bpf;
 mod m680x;
@@ -132,7 +133,7 @@ pub(super) fn render(
     slot: &mut cs_insn,
 ) -> bool {
     let arch = cfg.arch;
-    if !matches!(arch, 4 | 6 | 7 | 9..=16) {
+    if !matches!(arch, 2 | 4..=7 | 9..=16) {
         return false;
     }
     let mut out = Stream {
@@ -144,6 +145,7 @@ pub(super) fn render(
         4 => dsp::powerpc(&mut out, cfg, r, bytes, slot),
         6 => dsp::systemz(&mut out, bytes, slot.address),
         9 => dsp::c64x(&mut out, cfg, bytes, slot.address),
+        2 | 5 => mips_sparc::render(&mut out, cfg, bytes, slot.address),
         7 | 15 => numeric::render(&mut out, cfg, r, bytes, slot.address),
         10 => m680x::render(&mut out, cfg, r),
         12 => mos::render(&mut out, cfg, r, bytes),

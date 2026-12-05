@@ -1,8 +1,9 @@
 //! Fixed-width, big-endian SPARC V8/V9 decoding as implemented in Capstone 5.0.9.
+use crate::assembly::AssemblyPart;
 use crate::{
     tablegen::{
         self,
-        legacy::{number, Cond, Raw},
+        legacy::{Cond, Raw},
     },
     Backend, DecodeError, InstructionSize,
 };
@@ -275,10 +276,13 @@ fn memory(base: Raw, off: Raw, arith: bool) -> Option<Operand> {
         displacement,
     })
 }
-fn render(r: Raw, w: &mut impl Write) -> fmt::Result {
+fn print_part(r: Raw) -> AssemblyPart {
     match r {
-        Raw::Reg(v) => write!(w, "%{}", classes::RAW_NAMES[v as usize]),
-        Raw::Imm(v) => number(v, w),
+        Raw::Reg(v) => AssemblyPart::Register {
+            prefix: '%',
+            name: classes::RAW_NAMES[v as usize],
+        },
+        Raw::Imm(v) => AssemblyPart::Integer(v),
     }
 }
 impl Instruction {
@@ -331,23 +335,31 @@ impl Instruction {
         Some(out)
     }
     pub fn write_operands(&self, w: &mut impl Write) -> fmt::Result {
+        self.visit_operands(|p| p.write(w))
+    }
+    pub fn visit_operands(&self, mut emit: impl FnMut(AssemblyPart) -> fmt::Result) -> fmt::Result {
+        let alias = self.desc.7.iter().any(|a| std::ptr::eq(&a.1, self.layout));
         let v = |i| self.value(i).ok_or(fmt::Error);
         for p in self.layout.1 {
             match *p {
-                Piece::Text(s) => w.write_str(s)?,
+                Piece::Text(s) => emit(if alias {
+                    AssemblyPart::AliasLiteral(s)
+                } else {
+                    AssemblyPart::Literal(s)
+                })?,
                 Piece::Fixed(_) => (),
-                Piece::Operand(i) => render(v(i)?, w)?,
+                Piece::Operand(i) => emit(print_part(v(i)?))?,
                 Piece::Memory(i) | Piece::Arith(i) => {
-                    render(v(i)?, w)?;
+                    emit(print_part(v(i)?))?;
                     let off = v(i + 1)?;
                     if matches!(p, Piece::Arith(_)) {
-                        w.write_str(", ")?;
+                        emit(AssemblyPart::Literal(", "))?;
                     } else if matches!(off, Raw::Reg(classes::REG_G0) | Raw::Imm(0)) {
                         continue;
                     } else {
-                        w.write_char('+')?;
+                        emit(AssemblyPart::Literal("+"))?;
                     }
-                    render(off, w)?;
+                    emit(print_part(off))?;
                 }
             }
         }

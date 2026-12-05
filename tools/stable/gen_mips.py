@@ -80,6 +80,7 @@ def layout(text):
 
 def aliases(asm, printer, reg, classes):
     out = generated_aliases(asm, reg, classes, "Mips")
+    first_manual = {}
     manual = clean(
         printer.split("static char *printAlias(MCInst *MI, SStream *OS)\n{")[1].split(
             "static void printRegisterList"
@@ -100,10 +101,11 @@ def aliases(asm, printer, reg, classes):
             ts = indices.split(", ")
             assert len(ts) == int(arity) and cs
             for name in re.findall(r"Mips_(\w+)", names):
+                first_manual.setdefault(name, len(out[name]))
                 out[name].append(
                     (cs, mnemonic + " " + ", ".join(f"@Operand_{idx}@" for idx in ts))
                 )
-    return out
+    return out, first_manual
 
 
 def generate(tree):
@@ -163,7 +165,7 @@ def generate(tree):
     ops = {v: k for k, v in internal.items() if k != "INSTRUCTION_LIST_END"}
     asm = mips("GenAsmWriter.inc")
     normal, raw_names = writer(asm, max(ops) + 1, max(regs.values()))
-    alias = aliases(asm, mips("InstPrinter.c"), regs, classes)
+    alias, first_manual = aliases(asm, mips("InstPrinter.c"), regs, classes)
     maps = {}
     for op, i, r, w, g, b, ind in re.findall(
         r"\{\s*Mips_(\w+),\s*(MIPS_INS_\w+),\s*#ifndef CAPSTONE_DIET\s*\{([^}]+)\},\s*\{([^}]+)\},\s*\{([^}]+)\},\s*(\d+),\s*(\d+)",
@@ -194,6 +196,12 @@ def generate(tree):
             f"    Desc({json.dumps(op)},{id_},{arr(rr)},{arr(ww)},{arr(gg)},{layout(normal[i])},{arr(aliases_)}),"
         )
     meta.append("];")
+    manual = [
+        f"({uid},{first_manual[name]})"
+        for uid, name in sorted(ops.items())
+        if name in first_manual
+    ]
+    meta.append(f"pub(super) const MANUAL_FROM:&[(u16,usize)] = {arr(manual)};")
     data[OUT / "writer.rs"] = "\n".join(meta) + "\n"
     feat = {
         k: int(v)

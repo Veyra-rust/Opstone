@@ -10,6 +10,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+from check_mips import MODES as MIPS_MODES, cases as mips_cases
+from check_sparc import cases as sparc_cases
 from check_riscv import cases as riscv_cases
 from check_xcore import cases as xcore_cases
 from check_sh import MODES as SH_MODES
@@ -17,6 +19,12 @@ from stream_corpus import ROOT, WORK
 
 
 def cases():
+    for _, m, flags, data, _ in mips_cases():
+        if data and flags in (0, 8):
+            yield 2, MIPS_MODES[m], 0, data
+    for _, m, flags, data, _ in sparc_cases():
+        if data and flags in (0, 8):
+            yield 5, (0, 1 << 31, 16, (1 << 31) | 16)[m], 0, data
     for _, m, flags, data, _ in xcore_cases():
         if flags == 0 and data:
             yield 7, m << 31, 0, data
