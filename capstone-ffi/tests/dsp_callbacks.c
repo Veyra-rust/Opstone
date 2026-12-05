@@ -32,8 +32,9 @@ static int format(char *dst, size_t left, const char *fmt, va_list ap) {
   calls++;
   if (mutate && !strcmp(fmt, "b%s"))
     return snprintf(dst, left, "ble+");
-  if (mutate && (!strcmp(fmt, "%%%s") || !strcmp(fmt, "%u") ||
-                 !strcmp(fmt, ".D%s%u") || !strcmp(fmt, "%s:%s")))
+  if (mutate &&
+      (!strcmp(fmt, "%%%s") || !strcmp(fmt, "%u") || !strcmp(fmt, ".D%s%u") ||
+       !strcmp(fmt, "#%f") || !strcmp(fmt, "#0x%x") || !strcmp(fmt, "%s:%s")))
     return snprintf(dst, left, "<%s>", observation);
   return vsnprintf(dst, left, fmt, ap);
 }
@@ -41,6 +42,9 @@ static void run(csh h, unsigned mode, const uint8_t *data, size_t n,
                 uint64_t pc) {
   cs_insn *slot = cs_malloc(h);
   assert(slot);
+  // The stable handmade PPC aliases examine the preceding slot mnemonic.
+  // cs_malloc initializes its detail pointer but leaves mnemonic uninitialized.
+  slot->mnemonic[0] = '\0';
   calls = 0;
   const uint8_t *next = data;
   while (cs_disasm_iter(h, &next, &n, &pc, slot)) {
@@ -106,6 +110,23 @@ int main(int argc, char **argv) {
                          : sizeof ppc,
             0x1000);
       }
+    csh m68k, tricore;
+    assert(!cs_open(CS_ARCH_M68K, CS_MODE_M68K_040, &m68k));
+    assert(!cs_open(CS_ARCH_TRICORE, CS_MODE_TRICORE_162, &tricore));
+    const uint8_t fp[] = {0xf2, 0x3c, 0x44, 0x00, 0x3f, 0xc0, 0x00,
+                          0x00, 0x0c, 0xfc, 0x00, 0x00, 0x00, 0x00};
+    const uint8_t tc[] = {0x09, 0xff, 0x08, 0x29, 0x7e,
+                          0xaa, 0x8f, 0xff, 0x83, 0x81};
+    for (unsigned d = 0; d < 2; ++d) {
+      assert(!cs_option(m68k, CS_OPT_DETAIL, d ? CS_OPT_ON : CS_OPT_OFF));
+      assert(!cs_option(tricore, CS_OPT_DETAIL, d ? CS_OPT_ON : CS_OPT_OFF));
+      for (mutate = 0; mutate < 2; ++mutate) {
+        run(m68k, 6, fp, sizeof(fp), 0x1000);
+        run(tricore, 7, tc, sizeof(tc), 0x1000);
+      }
+    }
+    cs_close(&m68k);
+    cs_close(&tricore);
   }
   for (int m = 0; m < 6; m++)
     cs_close(&h[m]);

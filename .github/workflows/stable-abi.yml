@@ -104,6 +104,8 @@ jobs:
             target/stable-abi/powerpc/summary.json
             target/stable-abi/systemz/summary.json
             target/stable-abi/m68k/summary.json
+            target/stable-abi/m68k/witnesses.json
+            target/stable-abi/m68k/id_coverage.json
             target/stable-abi/tricore/summary.json
             target/stable-abi/tms320c64x/summary.json
             target/stable-abi/sparc/summary.json

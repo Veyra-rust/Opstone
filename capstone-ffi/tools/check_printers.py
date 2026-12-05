@@ -18,7 +18,22 @@ from check_sh import MODES as SH_MODES
 from stream_corpus import ROOT, WORK
 
 
+def mcu_cases():
+    from check_m68k import cases as m68k_cases
+    from check_tricore import cases as tricore_cases
+
+    mode_bits = (0, 2, 4, 8, 16, 32, 64, 126)
+    for kind, m, flags, data, _ in m68k_cases():
+        if data and flags == 0 and (kind != "all_primary" or m == 13):
+            yield 8, mode_bits[m % 8] | ((m // 8) << 31), 0, data
+    profiles = (0, 2, 4, 8, 16, 32, 64, 128, 6, 128, 2, 128)
+    for kind, m, flags, data, _ in tricore_cases():
+        if data and flags in (0, 8) and (kind != "short" or m == 7):
+            yield 17, profiles[m], 0, data
+
+
 def cases():
+    yield from mcu_cases()
     for _, m, flags, data, _ in mips_cases():
         if data and flags in (0, 8):
             yield 2, MIPS_MODES[m], 0, data

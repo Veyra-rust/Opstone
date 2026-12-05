@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare Motorola 68K primary words, profiles, extension words and both public disassembly APIs."""
 import argparse
+import json
 import re
 from pathlib import Path
 from stream_corpus import WORK, compare
@@ -41,8 +42,8 @@ def cases(quick=False):
     for mode in range(16):
         # CAS2 checks the mask on two different extension words; FNOP needs
         # an exact zero extension, separately from the conditional coprocessor form.
-        for s in ('0cfc00000000','0efc00000000','f2800000','4e7a0801'):
-            yield 'constrained',mode,0,bytes.fromhex(s),None
+        for s in ("0cfc00000000", "0efc00000000", "f2800000", "4e7a0801"):
+            yield "constrained", mode, 0, bytes.fromhex(s), None
         for stream in streams():
             for offset in range(0, len(stream), 2):
                 part = stream[offset : offset + 24]
@@ -56,6 +57,35 @@ def cases(quick=False):
                     "123456799ffff1270314f200cd3412345678"
                 )
                 yield "handlers", mode, 0, word.to_bytes(2, "big") + tail, None
+        if mode == 13:
+            # Exercise the CP condition bits in both the opcode and extension,
+            # plus independent source/destination/address selectors for FP operations.
+            for head in (
+                0xF200,
+                0xF201,
+                0xF210,
+                0xF220,
+                0xF230,
+                0xF238,
+                0xF23C,
+                0xF240,
+                0xF248,
+                0xF27A,
+                0xF27B,
+                0xF27C,
+            ):
+                for ext in range(128):
+                    for high in (0, 0x4400, 0x5400, 0x5C00):
+                        yield "extension_ids", mode, 0, (
+                            head.to_bytes(2, "big")
+                            + (ext | high).to_bytes(2, "big")
+                            + bytes.fromhex("123456789abcdef080000003")
+                        ), None
+            for bits in range(64):
+                for base in (0xF280, 0xF2C0):
+                    yield "extension_ids", mode, 0, (base | bits).to_bytes(
+                        2, "big"
+                    ) + bytes.fromhex("12345678"), None
         if quick:
             continue
         if mode == 13:
@@ -92,6 +122,60 @@ def cases(quick=False):
                 ) + bytes.fromhex("800000018000000100000078"), None
 
 
+def reachable_ids():
+    """Audit final instruction ID assignments in the pinned decoder."""
+    src = WORK / "upstream"
+    header = (
+        (src / "include/capstone/m68k.h")
+        .read_text()
+        .split("typedef enum m68k_insn {", 1)[1]
+        .split("}", 1)[0]
+    )
+    names = re.findall(r"M68K_INS_(\w+)", header)
+    assert names[0] == "INVALID" and names[-1] == "ENDING"
+    by_name = {name: i for i, name in enumerate(names[:-1])}
+    arch = src / "arch/M68K"
+    source = re.sub(
+        r"//[^\n]*|/\*.*?\*/", "", (arch / "M68KDisassembler.c").read_text(), flags=re.S
+    )
+    selectors = re.findall(
+        r"\{ (d\w+), 0x\w+, 0x\w+ \}", (arch / "M68KInstructionTable.inc").read_text()
+    )
+    assert len(selectors) == 65536
+    reachable = {by_name[x] for x in re.findall(r"M68K_INS_(\w+)", source)}
+    # Condition 1 goes to a distinct primary handler, bypassing the DBF table slot.
+    assert all(
+        (i >> 8) & 15 != 1
+        for i, handler in enumerate(selectors)
+        if handler == "d68000_dbcc"
+    )
+    reachable.remove(by_name["DBF"])
+    # FBcc/FDBcc do their ID arithmetic before build_init_op overwrites it.
+    # FScc/FTRAPcc do it afterwards, with the reference's (non-contiguous) mask.
+    for base in ("FSF", "FTRAPF"):
+        reachable.update(by_name[base] + (condition & 0x2F) for condition in range(64))
+    for base in ("CINVL", "CPUSHL"):
+        reachable.update(by_name[base] + scope for scope in range(3))
+    # Bits 0..6 completely determine the arithmetic-operation ID in CPGEN.
+    # MOVEM/MOVECR early returns were included with the literal IDs above.
+    fp = {
+        int(code, 16): by_name[name]
+        for code, name in re.findall(
+            r"case 0x(\w+): MCInst_setOpcode\(info->inst, M68K_INS_(\w+)\)", source
+        )
+    }
+    assert len(fp) == 37 and source.count("info->inst->Opcode +=") == 9
+    for code in range(128):
+        double = bool(code & 4)
+        precision = bool(code & 64)
+        op = code & 63
+        if precision:
+            op &= ~4
+        reachable.add(fp.get(op, 0) + (1 + int(double) if precision else 0))
+    reachable.discard(0)
+    return reachable, names[1:-1]
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--reference", type=Path, default=WORK / "reference")
@@ -99,4 +183,28 @@ if __name__ == "__main__":
     p.add_argument("--quick", action="store_true")
     p.set_defaults(strict_raw=True)
     args = p.parse_args()
-    raise SystemExit(not compare(args, "m68k", lambda: cases(args.quick), FIELDS))
+    ok = compare(
+        args, "m68k", lambda: cases(args.quick), FIELDS, collect_witnesses=True
+    )
+    if not args.quick:
+        reachable, names = reachable_ids()
+        witnesses = {
+            int(i) for i in json.loads((args.output / "witnesses.json").read_text())
+        }
+        missing = sorted(reachable - witnesses)
+        unexpected = sorted(witnesses - reachable)
+        inventory = {
+            "reachable": len(reachable),
+            "witnessed": len(witnesses),
+            "missing": missing,
+            "unexpected": unexpected,
+            "header_only": [n for i, n in enumerate(names, 1) if i not in reachable],
+        }
+        (args.output / "id_coverage.json").write_text(
+            json.dumps(inventory, indent=2) + "\n"
+        )
+        print(
+            f"{len(witnesses)} witnessed IDs, {len(reachable)} reachable IDs, {len(names)-len(reachable)} additional header IDs"
+        )
+        ok &= not (missing or unexpected)
+    raise SystemExit(not ok)

@@ -19,3 +19,16 @@ python3 capstone-ffi/tools/check_dsp_callbacks.py
 ```
 
 The checker writes request totals and the first mismatches per architecture under `target/stable-abi/dsp-controls/`. The fixed-input C control also runs in the Windows x64 and Linux i686 host-client workflow.
+
+## Motorola 68000 and TriCore
+
+The stable API forwards 68K integer, float, register mask, register pair, bitfield and indexed-memory formatter calls. TriCore uses the promoted argument type and integer format selected by each instruction's immediate or displacement encoding. Both consume application-provided replacement text. A C client compared the opcode, size, mnemonic, operands and a hash over every call's format string, buffer capacity and rendered arguments on arm64 macOS. The corpus uses bulk and iterator calls with forwarding and substituting callbacks.
+
+| Backend | Requests | Decoded | Calls | Exact requests |
+| --- | ---: | ---: | ---: | ---: |
+| M68K | 1,143,360 | 1,017,200 | 2,791,612 | 1,143,360 |
+| TriCore | 801,788 | 499,240 | 462,920 | 801,788 |
+
+```sh
+python3 capstone-ffi/tools/check_printers.py --arch 8 --arch 17
+```

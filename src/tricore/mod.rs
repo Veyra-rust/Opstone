@@ -217,7 +217,35 @@ impl Descriptor {
         out
     }
 }
+/// Typed fragments used by the stable assembly printer.
+#[doc(hidden)]
+pub enum WriterPart {
+    Literal(&'static str),
+    Signed32(i32),
+    Signed64(i64),
+    Unsigned32 { value: u32, hash: bool },
+}
 impl Instruction {
+    #[doc(hidden)]
+    pub fn visit_writer(&self, mut visit: impl FnMut(WriterPart)) {
+        for &piece in self.layout {
+            match piece {
+                Piece::Text(s) => visit(WriterPart::Literal(s)),
+                Piece::Value(idx, kind) => match self.values[usize::from(idx)] {
+                    Some(Value::Reg(r)) => visit(WriterPart::Literal(r.name().unwrap_or(""))),
+                    Some(Value::Number(n, hash)) => visit(match kind {
+                        Transform::Sext(_) => WriterPart::Signed32(n as i32),
+                        Transform::Plain | Transform::Zext(..) => WriterPart::Signed64(n),
+                        _ => WriterPart::Unsigned32 {
+                            value: n as u32,
+                            hash,
+                        },
+                    }),
+                    None => {}
+                },
+            }
+        }
+    }
     pub fn mnemonic(&self) -> &'static str {
         self.mnemonic
     }

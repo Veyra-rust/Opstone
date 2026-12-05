@@ -4,7 +4,8 @@ use std::fmt::Write;
 fn name(r: Register) -> &'static str {
     r.name().unwrap_or("invalid")
 }
-fn mask(out: &mut impl Write, bits: u32) -> fmt::Result {
+/// Format the stable register-mask spelling used by MOVEM and FMOVEM.
+pub fn write_register_mask(out: &mut impl Write, bits: u32) -> fmt::Result {
     if bits == 0 {
         return out.write_str("#$0");
     }
@@ -80,7 +81,7 @@ impl Instruction {
         let mode = i64::from(op.address_mode);
         match mode {
             M68K_AM_NONE => match op.value {
-                Value::RegisterMask(bits) => mask(out, bits)?,
+                Value::RegisterMask(bits) => write_register_mask(out, bits)?,
                 Value::RegisterPair(a, b) => write!(out, "{}:{}", name(a), name(b))?,
                 Value::Register(r) => out.write_str(name(r))?,
                 _ => {}

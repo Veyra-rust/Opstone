@@ -143,6 +143,8 @@ def main():
         json.dumps(mismatches, indent=2) + "\n"
     )
     print(json.dumps(counts, indent=2))
+    if mismatches:
+        print(json.dumps(mismatches[:5],indent=2))
     return bool(mismatches)
 
 

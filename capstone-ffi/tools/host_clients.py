@@ -31,7 +31,7 @@ subprocess.run([
     "cmake", "-G", "Ninja", "-S", reference, "-B", build,
     "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=ON", "-DBUILD_STATIC_LIBS=OFF",
     "-DCAPSTONE_ARCHITECTURE_DEFAULT=OFF",
-    *["-DCAPSTONE_" + name + "_SUPPORT=ON" for name in ("ARM","ARM64","X86","EVM","WASM","SYSZ","TMS320C64X","PPC")],
+    *["-DCAPSTONE_" + name + "_SUPPORT=ON" for name in ("ARM","ARM64","X86","EVM","WASM","SYSZ","TMS320C64X","PPC","M68K","TRICORE")],
     "-DCAPSTONE_BUILD_CSTOOL=OFF", "-DCAPSTONE_BUILD_TESTS=OFF", *flags,
 ], check=True)
 subprocess.run(["cmake", "--build", build, "--target", "capstone_shared", "--parallel", "3"], check=True)

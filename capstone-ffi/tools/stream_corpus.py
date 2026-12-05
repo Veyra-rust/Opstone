@@ -19,10 +19,12 @@ def compare(
     field_names,
     unassigned=frozenset(),
     fixture_normalize=None,
+    collect_witnesses=False,
 ):
     counts = defaultdict(Counter)
     diffs = Counter()
     ids = set()
+    witnesses = {}
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
@@ -80,6 +82,18 @@ def compare(
                             for item in recs.split(";")
                             if not item.startswith("0|")
                         )
+                    if collect_witnesses and recs and left == right:
+                        for item in recs.split(";"):
+                            fields = item.split("|", 6)
+                            ident = int(fields[0])
+                            if ident and ident not in witnesses:
+                                witnesses[ident] = {
+                                    "mode_index": m,
+                                    "address": fields[2],
+                                    "bytes": fields[5],
+                                    "mnemonic": fields[3],
+                                    "operands": fields[4],
+                                }
                     if fixture:
                         fields = recs.split("|")
                         text = " ".join(fields[3:5]).rstrip()
@@ -140,6 +154,10 @@ def compare(
             if reader.stdout.read() or reader.wait():
                 raise RuntimeError("C client failed or emitted extra rows")
     report = dict(counts=counts, mismatch_fields=diffs, decoded_ids=sorted(ids))
+    if collect_witnesses:
+        (args.output / "witnesses.json").write_text(
+            json.dumps(dict(sorted(witnesses.items())), indent=2) + "\n"
+        )
     text = json.dumps(report, indent=2)
     (args.output / "summary.json").write_text(text + "\n")
     print(text)

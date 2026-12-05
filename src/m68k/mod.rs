@@ -8,6 +8,7 @@ mod data {pub(super) mod names; pub(super) mod constants;}
 #[rustfmt::skip]
 #[path="data/recipes.rs"] mod recipes;
 mod display;
+pub use display::write_register_mask;
 use data::constants::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
