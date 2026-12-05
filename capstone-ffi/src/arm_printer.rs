@@ -122,7 +122,12 @@ pub(super) fn prepare(r: &mut Record, mode: u32, bytes: &[u8], unsigned: bool) {
             op.__bindgen_anon_1.reg = base as i32;
             continue;
         }
-        if a32_single || extra && mem.index == 0 || matches!(r.mnemonic.as_str(), "vldr" | "vstr") {
+        if a32_single
+            || extra && mem.index == 0
+            || r.mnemonic.starts_with("ldc")
+            || r.mnemonic.starts_with("stc")
+            || matches!(r.mnemonic.as_str(), "vldr" | "vstr")
+        {
             mem.scale = 1;
         }
         let pre = w & (1 << 24) != 0;
@@ -158,6 +163,20 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
         .lookup('i', r.id)
         .and_then(|s| s.to_str().ok())
         .unwrap_or("");
+    if name.starts_with("rfe") && r.args.starts_with('#') {
+        let d = unsafe { &mut r.detail.__bindgen_anon_1.arm };
+        d.operands[0] = operand(ARM_OP_IMM, 0);
+        d.operands[0].__bindgen_anon_1.imm = [3, 1, 4, 2][(w as usize >> 23) & 3];
+    }
+    if matches!(name, "vsdot" | "vudot" | "vcadd" | "vcmla") {
+        let d = unsafe { &mut r.detail.__bindgen_anon_1.arm };
+        d.vector_data = 0;
+        if let Some((prefix, n)) = r.args.rsplit_once(", #") {
+            if let Ok(n) = n.parse::<i32>() {
+                r.args = format!("{prefix}, {}", immediate(n));
+            }
+        }
+    }
     if !thumb
         && matches!(name, "asr" | "lsr" | "lsl" | "ror" | "rrx")
         && w & 0x0fef_0000 == 0x01a0_0000
@@ -221,4 +240,134 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             d.operands[i + 2].access = if load { 2 } else { 1 };
         }
     }
+}
+
+// An unknown M-class selector returns SoftFail without appending its MC
+// operand. In the released writer the remaining operands shift one position.
+pub(super) fn soft_thumb_mask(r: &mut Record, write: bool) {
+    let d = unsafe { &mut r.detail.__bindgen_anon_1.arm };
+    let pred = d.cc.saturating_sub(1);
+    let selector = if write {
+        unsafe { d.operands[1].__bindgen_anon_1.reg as u8 }
+    } else {
+        pred as u8
+    };
+    let mut text = String::new();
+    let mut n = 0;
+    if !write {
+        text.push_str(r.args.split_once(", ").map_or(&*r.args, |v| v.0));
+        text.push_str(", ");
+        n = 1;
+    }
+    if let Some(name) = super::arm_sysregs::mclass_name(selector) {
+        text.push_str(name);
+        d.operands[n] = operand(super::ARM_OP_SYSREG, 0);
+        d.operands[n].__bindgen_anon_1.reg = super::arm_sysregs::named_register(name).unwrap();
+        n += 1;
+    } else {
+        use std::fmt::Write;
+        write!(text, "{selector:x}").unwrap();
+    }
+    if write {
+        text.push_str(", ");
+        text.push_str(&immediate(pred as i32));
+        d.operands[n] = operand(ARM_OP_IMM, 0);
+        d.operands[n].__bindgen_anon_1.imm = pred as i32;
+        n += 1;
+    }
+    d.op_count = n as u8;
+    d.cc = if pred == 14 { 1 } else { 4 };
+    r.mnemonic = format!(
+        "{}{}",
+        if write { "msr" } else { "mrs" },
+        if pred == 14 { "eq" } else { "lo" }
+    );
+    r.args = text;
+}
+
+// A soft-failed M-class mask emits no MC operand. Its source and predicate
+// then occupy the mask and source positions in the 5.0.9 writer.
+pub(super) fn status_write(bytes: &[u8], mode: u32, syntax: usize) -> Option<Record> {
+    if mode & 16 != 0 {
+        return None;
+    }
+    let w = word(mode, bytes)?;
+    let mask = (((w >> 18) & 16) | ((w >> 16) & 15)) as u8;
+    let mclass = mode & 32 != 0;
+    if !mclass && mask != 16 {
+        return None;
+    }
+    let register_form = w & 0x0fb0_fff0 == 0x0120_f000;
+    if w >> 28 == 15 || (!register_form && w & 0x0fb0_f000 != 0x0320_f000) {
+        return None;
+    }
+    let id = ARM.id("msr")?;
+    super::arm_encoding::lookup(mode, bytes, 4, id)?;
+    let cc = w >> 28;
+    let rm = (w & 15) as usize;
+    let register = [
+        66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 12, 10, 11,
+    ][rm];
+    let raw = if register_form { register } else { w & 0xfff };
+    let known = !mclass || super::arm_sysregs::mclass_name(mask).is_some();
+    let selector = if known { mask } else { raw as u8 };
+    let printed_cc = if known {
+        cc
+    } else if cc == 14 {
+        0
+    } else {
+        3
+    };
+    let suffix = [
+        "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "",
+    ][printed_cc as usize];
+    let mut r = Record::new(id, 4, &format!("msr{suffix}"), String::new());
+    let d = unsafe { &mut r.detail.__bindgen_anon_1.arm };
+    d.cc = printed_cc + 1;
+    if !mclass {
+        r.args.push_str("spsr");
+    } else if let Some(name) = super::arm_sysregs::mclass_name(selector) {
+        r.args.push_str(name);
+        d.operands[0] = operand(super::ARM_OP_SYSREG, 0);
+        d.operands[0].__bindgen_anon_1.reg = super::arm_sysregs::named_register(name)?;
+        d.op_count = 1;
+    } else {
+        r.args = format!("{selector:x}");
+    }
+    r.args.push_str(", ");
+    let n = usize::from(d.op_count);
+    if known && register_form {
+        let name = if syntax == 3 && (9..=12).contains(&rm) {
+            format!("r{rm}")
+        } else {
+            ARM.lookup('r', register)?.to_str().ok()?.to_owned()
+        };
+        r.args.push_str(&name);
+        d.operands[n] = operand(ARM_OP_REG, 1);
+        d.operands[n].__bindgen_anon_1.reg = register as i32;
+        d.op_count += 1;
+    } else {
+        let encoded = if known { raw } else { cc };
+        let rotation = (encoded >> 7) & 30;
+        let bits = encoded & 255;
+        let value = bits.rotate_right(rotation);
+        if (0..rotation).step_by(2).any(|s| value.rotate_left(s) < 256) {
+            r.args.push_str(&format!("#{bits}, #{rotation}"));
+            for (j, v) in [bits, rotation].into_iter().enumerate() {
+                d.operands[n + j] = operand(ARM_OP_IMM, 0);
+                d.operands[n + j].__bindgen_anon_1.imm = v as i32;
+            }
+            d.op_count += 2;
+        } else {
+            r.args.push_str(&if value <= 9 {
+                format!("#{value}")
+            } else {
+                format!("#{value:#x}")
+            });
+            d.operands[n] = operand(ARM_OP_IMM, 0);
+            d.operands[n].__bindgen_anon_1.imm = value as i32;
+            d.op_count += 1;
+        }
+    }
+    Some(r)
 }

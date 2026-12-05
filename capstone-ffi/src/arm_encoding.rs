@@ -59,7 +59,7 @@ fn select(
                     (106, 107 | 109)
                         | (251, 252 | 253 | 4)
                         | (2, 3)
-                        | (63, 119 | 160 | 161 | 469 | 470 | 471)
+                        | (63, 37 | 47 | 119 | 160 | 161 | 267 | 469 | 470 | 471)
                         | (52 | 53 | 56, 374)
                         | (58, 378)
                 );
@@ -88,7 +88,12 @@ fn select(
     None
 }
 
-fn lookup(mode: u32, bytes: &[u8], record: &Record) -> Option<(u16, u8, &'static EncodingMeta)> {
+pub(super) fn lookup(
+    mode: u32,
+    bytes: &[u8],
+    size: usize,
+    public: u32,
+) -> Option<(u16, u8, &'static EncodingMeta)> {
     let half = |b: &[u8]| {
         let v = *b.first_chunk::<2>()?;
         Some(u32::from(if mode >> 31 != 0 {
@@ -99,7 +104,7 @@ fn lookup(mode: u32, bytes: &[u8], record: &Record) -> Option<(u16, u8, &'static
     };
     let first = half(bytes)?;
     let profile = ((mode >> 4) & 7) as u8;
-    let find = |table: &[u8], value| select(table, value, profile, record.id);
+    let find = |table: &[u8], value| select(table, value, profile, public);
     macro_rules! candidate {
         ($table:literal,$word:expr) => {
             if let Some(row) = find(
@@ -126,7 +131,7 @@ fn lookup(mode: u32, bytes: &[u8], record: &Record) -> Option<(u16, u8, &'static
         candidate!("v8NEON32", w);
         candidate!("v8Crypto32", w);
         candidate!("CoProc32", w);
-    } else if record.size == 2 {
+    } else if size == 2 {
         candidate!("Thumb16", first);
         candidate!("ThumbSBit16", first);
         candidate!("Thumb216", first);
@@ -178,7 +183,6 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
         let arm = unsafe { &mut r.detail.__bindgen_anon_1.arm };
         arm.writeback = false;
         arm.post_index = false;
-        r.detail.writeback = false;
         for op in arm.operands.iter_mut().take(usize::from(arm.op_count)) {
             op.access = if vector {
                 3
@@ -190,7 +194,9 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
         }
         return;
     }
-    let Some((id, wb, EncodingMeta(read, write, groups, access))) = lookup(mode, bytes, r) else {
+    let Some((id, wb, EncodingMeta(read, write, groups, access))) =
+        lookup(mode, bytes, r.size, r.id)
+    else {
         return;
     };
     r.id = u32::from(id);
@@ -207,7 +213,6 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
     let a32_extra_load_store =
         mode & 16 == 0 && matches!(name, "ldrd" | "strd" | "ldrh" | "ldrsh" | "ldrsb" | "strh");
     arm.post_index = !bang && !a32_extra_load_store && wb & 2 != 0;
-    r.detail.writeback = arm.writeback;
     let n = usize::from(arm.op_count);
     let stem = ARM
         .lookup('i', r.id)
@@ -254,6 +259,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
                 access.get(j).copied().unwrap_or(0)
             }
         } else if matches!(stem, "vldr" | "vstr") && op.type_ == super::ARM_OP_MEM {
+            op.__bindgen_anon_1.mem.scale = 1;
             1
         } else if multi && k > 0 {
             access
@@ -284,7 +290,10 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             }
         } else if mem.is_some_and(|m| k > m) {
             u8::from(op.type_ == super::ARM_OP_REG)
-        } else if (name.starts_with("ldr") && op.type_ == super::ARM_OP_MEM && mode & 16 != 0)
+        } else if (name.starts_with("ldr")
+            && name != "ldrd"
+            && op.type_ == super::ARM_OP_MEM
+            && mode & 16 != 0)
             && unsafe { op.__bindgen_anon_1.mem.base } == ARM.reg(Some("pc"))
         {
             1
@@ -302,7 +311,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             && k >= 1
             && op.shift.type_ != 0
             && matches!(
-                name,
+                stem,
                 "adc"
                     | "add"
                     | "and"

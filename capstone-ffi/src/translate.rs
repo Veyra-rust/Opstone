@@ -271,6 +271,9 @@ fn arm_record(
     syntax: usize,
     unsigned: bool,
 ) -> Option<Record> {
+    if let Some(r) = arm_printer::status_write(bytes, mode, syntax) {
+        return Some(r);
+    }
     let thumb = mode & 16 != 0;
     let engine = arm::Arm::new(
         if thumb {
@@ -283,48 +286,100 @@ fn arm_record(
     .with_mclass(mode & 32 != 0)
     .with_v8(mode & 64 != 0);
     let before = *stream;
-    let i = engine.decode_next(bytes, pc, stream).ok().or_else(|| {
-        if thumb {
-            let data = *bytes.first_chunk::<2>()?;
-            let w = if endian == Endian::Big {
-                u16::from_be_bytes(data)
-            } else {
-                u16::from_le_bytes(data)
-            };
-            // Stable Thumb emits a nested IT as a soft failure and retains
-            // the prior predicate for the next instruction.
-            if w & 0xff00 == 0xbf00 && w & 15 != 0 {
-                *stream = before;
-                stream.advance_soft_failed(pc, 2);
-                return engine.decode_one(bytes, pc).ok();
+    let i = engine
+        .decode_capstone5_with_state(bytes, pc, stream)
+        .ok()
+        .filter(|i| {
+            // The later native table has MVE instructions in space used by
+            // generic coprocessor operations in the released Thumb decoder.
+            mode & 32 == 0
+                || !thumb
+                || i.id.name().and_then(|name| ARM.id(name)).is_some_and(|id| {
+                    !matches!(i.id.name(), Some("vldr" | "vstr"))
+                        || arm_encoding::lookup(mode, bytes, i.size(), id).is_some()
+                })
+        })
+        .or_else(|| {
+            if mode & (32 | 64) != 0 {
+                let mut candidate_state = before;
+                let other = engine.with_mclass(false).with_v8(false);
+                if let Ok(i) = other.decode_next(bytes, pc, &mut candidate_state) {
+                    let name = i.id.name()?;
+                    let cp = i.operands.iter().find_map(|op| match op.value {
+                        arm::OperandValue::PImmediate(n) => Some(n),
+                        _ => None,
+                    });
+                    let memory = i
+                        .operands
+                        .iter()
+                        .any(|op| matches!(op.value, arm::OperandValue::Memory(_)));
+                    let allowed = if let Some(n) = cp {
+                        mode & 64 == 0 || n == 14 || (n == 15 && !memory)
+                    } else {
+                        mode & 32 != 0 && (name.starts_with('v') || matches!(name, "msr" | "mrs"))
+                    };
+                    if allowed
+                        && ARM.id(name).is_some_and(|id| {
+                            arm_encoding::lookup(mode, bytes, i.size(), id).is_some()
+                        })
+                    {
+                        *stream = candidate_state;
+                        return Some(i);
+                    }
+                }
             }
-            return None;
-        }
-        let b = *bytes.first_chunk::<4>()?;
-        let word = if endian == Endian::Big {
-            u32::from_be_bytes(b)
-        } else {
-            u32::from_le_bytes(b)
-        };
-        // The stable A32 MOV/MVN register and immediate forms ignore Rn.
-        if word >> 28 == 15
-            || word & 0x0c00_0000 != 0
-            || !matches!((word >> 21) & 15, 13 | 15)
-            || word & 0xf0000 == 0
-            || (word & 0x0200_0090 == 0x90)
-        {
-            return None;
-        }
-        let normalized = word & !0xf0000;
-        let data = if endian == Endian::Big {
-            normalized.to_be_bytes()
-        } else {
-            normalized.to_le_bytes()
-        };
-        engine.decode_next(&data, pc, stream).ok()
-    })?;
+            if thumb {
+                let data = *bytes.first_chunk::<2>()?;
+                let w = if endian == Endian::Big {
+                    u16::from_be_bytes(data)
+                } else {
+                    u16::from_le_bytes(data)
+                };
+                // Stable Thumb emits a nested IT as a soft failure and retains
+                // the prior predicate for the next instruction.
+                if w & 0xff00 == 0xbf00 && w & 15 != 0 {
+                    *stream = before;
+                    stream.advance_soft_failed(pc, 2);
+                    return engine.decode_one(bytes, pc).ok();
+                }
+                return None;
+            }
+            let b = *bytes.first_chunk::<4>()?;
+            let word = if endian == Endian::Big {
+                u32::from_be_bytes(b)
+            } else {
+                u32::from_le_bytes(b)
+            };
+            // MVN register forms and an unshifted MOV allow nonzero Rn in 5.0.9.
+            if word >> 28 == 15
+                || word & 0x0e00_0000 != 0
+                || !matches!((word >> 21) & 15, 13 | 15)
+                || word & 0xf0000 == 0
+                || ((word >> 21) & 15 == 13
+                    && (word & 0xff0 != 0
+                        || !matches!(word >> 12 & 15, 0..=3 | 9 | 12)
+                        || !matches!(word & 15, 0..=3 | 9 | 12)))
+                || (word & 0x90 == 0x90)
+            {
+                return None;
+            }
+            let normalized = word & !0xf0000;
+            let data = if endian == Endian::Big {
+                normalized.to_be_bytes()
+            } else {
+                normalized.to_le_bytes()
+            };
+            engine.decode_next(&data, pc, stream).ok()
+        })?;
     let m = i.mnemonic();
     let plain = m.split('.').next()?;
+    if matches!(i.id.name(), Some("vmrs" | "vmsr"))
+        && !ARM
+            .id(i.id.name()?)
+            .is_some_and(|id| arm_encoding::lookup(mode, bytes, i.size(), id).is_some())
+    {
+        return None;
+    }
     let mut args = String::new();
     i.write_operands(&mut args).ok()?;
     let id = ARM
@@ -425,7 +480,6 @@ fn arm_record(
             )
         }) || r.args.contains("!"));
     d.writeback = has_writeback;
-    r.detail.writeback = has_writeback;
     if let Some((_, suffix)) = m.split_once('.') {
         d.vector_data = arm_types::vector_data(suffix);
         d.vector_size = suffix.parse::<i32>().unwrap_or(0);
@@ -615,7 +669,6 @@ fn arm_record(
     if is_neon_memory {
         d.writeback = r.args.ends_with('!');
         d.post_index = false;
-        r.detail.writeback = d.writeback;
     }
     if let Some((_, suffix)) = r.args.rsplit_once("], ") {
         if !suffix.starts_with('[') && d.op_count > 0 && usize::from(d.op_count) < d.operands.len()
@@ -666,13 +719,11 @@ fn arm_record(
         plain,
         "ldrbt" | "ldrht" | "ldrsbt" | "ldrsht" | "ldrt" | "strbt" | "strht" | "strt"
     ) {
-        r.detail.writeback = false;
         d.writeback = false;
         d.post_index = false;
     }
     if plain.starts_with("srs") {
         d.writeback = r.args.contains("sp!");
-        r.detail.writeback = d.writeback;
     }
     if plain.starts_with("vsel")
         || matches!(
@@ -701,14 +752,13 @@ fn arm_record(
     ) && r.args.contains("], #")
     {
         d.writeback = true;
-        r.detail.writeback = true;
     }
     if matches!(plain, "vrintz" | "vrintx")
         && (r.args.starts_with('q') || (neon && r.args.starts_with('d')))
     {
         d.vector_data = 0;
     }
-    if plain == "vmsr" {
+    if i.id.name() == Some("vmsr") {
         d.update_flags = false;
     }
     if let Some(barrier) = i.barrier {
@@ -730,8 +780,19 @@ fn arm_record(
         .collect();
     r.implicit(&ir, &iw);
     r.flow(i.flow);
+    if thumb
+        && mode & 32 != 0
+        && matches!(i.id.name(), Some("mrs" | "msr"))
+        && i.operands.iter().any(|op| {
+            matches!(op.value, arm::OperandValue::SystemRegister(reg)
+            if !reg.banked && arm_sysregs::mclass_name(reg.sysm as u8).is_none())
+        })
+    {
+        arm_printer::soft_thumb_mask(&mut r, i.id.name() == Some("msr"));
+    }
     Some(r)
 }
+
 pub(super) fn decode(
     cfg: &crate::Config,
     bytes: &[u8],

@@ -40,6 +40,15 @@ def emit(upstream,dest,records,values):
     for n,i in entries:
         lines.append(f'    "{n.lower()}" => {i},')
     lines+=["    _ => return None,","})}"]
+    table = (upstream / "arch/ARM/ARMGenSystemRegister.inc").read_text()
+    body = table.split("MClassSysRegsList[] = {", 1)[1].split("};", 1)[0]
+    rows = re.findall(r'\{\s*"([^"]+)",\s*ARM_SYSREG_\w+,\s*0x[\dA-Fa-f]+,\s*(0x[\dA-Fa-f]+)', body)
+    lines.append("pub(super) fn mclass_name(sysm: u8) -> Option<&'static str> { Some(match sysm {")
+    for name, key in rows:
+        value = int(key, 0)
+        if value >> 8 == 1:
+            lines.append(f'    {value & 255} => "{name}",')
+    lines.extend(["    _ => return None,", "})}"])
     dest.with_name("arm_sysregs.rs").write_text("\n".join(lines)+"\n")
     a64=(upstream/"bindings/python/capstone/arm64_const.py").read_text()
     ids=dict(re.findall(r'^(ARM64_(?:IC|DC|TLBI|AT)_\w+) = (\d+)$',a64,re.M))

@@ -86,6 +86,10 @@ jobs:
         run: python3 capstone-ffi/tools/check_tms320c64x.py
       - name: Compare PowerPC profiles, branches and aliases
         run: python3 capstone-ffi/tools/check_powerpc.py
+      - name: Compare ARM and Thumb status, text and operand detail
+        run: |
+          python3 capstone-ffi/tools/check_arm_sweep.py
+          python3 capstone-ffi/tools/check_arm_sweep.py --seed 0x51a32 --random-count 16384 --output target/stable-abi/arm-holdout
       - name: Compare stable ARM64 encoding and detail
         run: python3 capstone-ffi/tools/check_arm64.py
       - name: Compare SystemZ instruction widths and public records
@@ -105,6 +109,10 @@ jobs:
             target/stable-abi/sh/summary.json
             target/stable-abi/m680x/summary.json
             target/stable-abi/powerpc/summary.json
+            target/stable-abi/arm-sweep/summary.json
+            target/stable-abi/arm-sweep/mismatches.jsonl
+            target/stable-abi/arm-holdout/summary.json
+            target/stable-abi/arm-holdout/mismatches.jsonl
             target/stable-abi/arm64-expanded/summary.json
             target/stable-abi/systemz/summary.json
             target/stable-abi/m68k/summary.json

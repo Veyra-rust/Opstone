@@ -1,5 +1,6 @@
 //! Native AArch32 decoding in ARM and Thumb state, including scalar and vector instructions.
 mod a32;
+mod capstone5;
 mod coprocessor;
 mod ids;
 mod mclass;
@@ -771,6 +772,27 @@ impl Arm {
         address: u64,
         state: &mut StreamState,
     ) -> Result<Instruction, DecodeError> {
+        self.decode_profile(bytes, address, state, false)
+    }
+
+    /// Decode using the legacy ARM encoding choices needed by the Capstone 5 adapter.
+    #[cfg(feature = "capstone5")]
+    pub fn decode_capstone5_with_state(
+        &self,
+        bytes: &[u8],
+        address: u64,
+        state: &mut StreamState,
+    ) -> Result<Instruction, DecodeError> {
+        self.decode_profile(bytes, address, state, true)
+    }
+
+    fn decode_profile(
+        &self,
+        bytes: &[u8],
+        address: u64,
+        state: &mut StreamState,
+        capstone5: bool,
+    ) -> Result<Instruction, DecodeError> {
         let short = |needed| DecodeError::Truncated {
             address,
             needed,
@@ -792,7 +814,13 @@ impl Arm {
                     v8: self.v8,
                     cc: (cc < 14).then_some(cc),
                 };
-                match a32::decode(ctx, w).or_else(|e| softfail::retry(ctx, w, None, e)) {
+                let decoded = a32::decode(ctx, w).or_else(|e| softfail::retry(ctx, w, None, e));
+                let decoded = if capstone5 {
+                    capstone5::a32(ctx, w, decoded)
+                } else {
+                    decoded
+                };
+                match decoded {
                     Err(DecodeError::Unsupported { .. }) if !simd::arm_allocated(ctx, w) => {
                         Err(ctx.invalid())
                     }
@@ -823,14 +851,27 @@ impl Arm {
                     let second = u32::from(self.half(bytes, 2));
                     let w = (h << 16) | second;
                     let vector_slot = (it == 0 && vpt != 0).then_some((vpt & 3) as u8);
+                    let (h, second) = if capstone5 {
+                        capstone5::thumb_fields(h, second)
+                    } else {
+                        (h, second)
+                    };
                     match thumb2::decode(ctx, h, second, vector_slot)
                         .or_else(|e| softfail::retry(ctx, w, vector_slot, e))
-                    {
+                        .or_else(|e| {
+                            if capstone5 {
+                                capstone5::thumb_fallback(ctx, w).ok_or(e)
+                            } else {
+                                Err(e)
+                            }
+                        }) {
                         Err(DecodeError::Unsupported { .. }) if !simd::thumb_allocated(ctx, w) => {
                             Err(ctx.invalid())
                         }
                         result => result,
                     }
+                } else if capstone5 {
+                    capstone5::thumb(ctx, h).map_or_else(|| thumb::decode(ctx, h), Ok)
                 } else {
                     thumb::decode(ctx, h)
                 }?;

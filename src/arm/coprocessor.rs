@@ -36,6 +36,12 @@ pub(super) fn decode(c: Ctx, word: u32) -> Option<Instruction> {
     if (matches!(cop, 10 | 11) && !open_option) || c.v8 || simd::vfp_encoding(c, word) {
         return None;
     }
+    operands(c, word)
+}
+
+pub(super) fn operands(c: Ctx, word: u32) -> Option<Instruction> {
+    let cop = (word >> 8) & 15;
+    let alt = word >> 28 == 15;
     let load = word & (1 << 20) != 0;
     let rn = word >> 16 & 15;
     let rd = word >> 12 & 15;
