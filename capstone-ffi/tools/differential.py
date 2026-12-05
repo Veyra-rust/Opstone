@@ -14,13 +14,13 @@ WORK=ROOT/"target/stable-abi"
 UP=WORK/"upstream"
 OUT=WORK/"differential"
 
-def records(library):
+def records(library, architectures):
     sys.dont_write_bytecode=True
     sys.path.insert(0,str(UP/"bindings/python"))
     os.environ["LIBCAPSTONE_PATH"]=str(library)
     import capstone as cs
     assert Path(cs._cs._name).resolve().parent == library.resolve()
-    for arch in ("ARM","AArch64","X86"):
+    for arch in architectures:
         for path in sorted((UP/"suite/MC"/arch).glob("*.cs")):
             lines=path.read_text().splitlines()
             archname,mode,syntax=map(str.strip,lines[0].strip("# ").split(","))
@@ -65,14 +65,15 @@ def records(library):
                 print(json.dumps([case,rec],separators=(",",":")))
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--library",type=Path);p.add_argument("--strict",action="store_true");args=p.parse_args()
-    if args.library:records(args.library);return
-    OUT.mkdir(exist_ok=True,parents=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--library",type=Path);p.add_argument("--arch",action="append",choices=("ARM","AArch64","X86"));p.add_argument("--strict",action="store_true");args=p.parse_args()
+    if args.library:records(args.library,args.arch or ("ARM","AArch64","X86"));return
+    out=OUT if not args.arch else OUT/("-".join(args.arch))
+    out.mkdir(exist_ok=True,parents=True)
     for name,path in [("reference",WORK/"reference"),("rust",WORK/"rust/release")]:
-        with (OUT/(name+".jsonl")).open("w") as sink:
-            subprocess.run([sys.executable,__file__,"--library",path],stdout=sink,check=True)
+        with (out/(name+".jsonl")).open("w") as sink:
+            subprocess.run([sys.executable,__file__,"--library",path,*[flag for a in args.arch or [] for flag in ("--arch",a)]],stdout=sink,check=True)
     stats=defaultdict(Counter);fields=defaultdict(Counter)
-    with (OUT/"reference.jsonl").open() as ref,(OUT/"rust.jsonl").open() as obs,(OUT/"mismatches.jsonl").open("w") as sink:
+    with (out/"reference.jsonl").open() as ref,(out/"rust.jsonl").open() as obs,(out/"mismatches.jsonl").open("w") as sink:
         for r,g in zip(ref,obs,strict=True):
             case,want=json.loads(r);case2,got=json.loads(g);assert case==case2
             key=case["arch"]+"/"+case["mode"]+"/"+case["syntax"];s=stats[key];s["cases"]+=1
@@ -90,7 +91,7 @@ def main():
             if missed:
                 fields[key].update(missed)
                 print(json.dumps(dict(**case,fields=missed,reference=want,rust=got),separators=(",",":")),file=sink)
-    (OUT/"summary.json").write_text(json.dumps(dict(counts=stats,mismatches=fields),indent=2,sort_keys=True)+"\n")
+    (out/"summary.json").write_text(json.dumps(dict(counts=stats,mismatches=fields),indent=2,sort_keys=True)+"\n")
     total=sum(stats.values(),Counter());print(dict(total))
     if args.strict and total["cases"]!=total["exact"]:sys.exit(1)
 

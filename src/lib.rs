@@ -60,6 +60,18 @@ pub struct StreamState {
     pub(crate) thumb_next: Option<u64>,
 }
 
+impl StreamState {
+    /// Advance over a soft-failed Thumb instruction while preserving pending
+    /// predicate slots. This supports consumers whose reference accepts such
+    /// instructions without consuming a slot. A discontinuous address leaves
+    /// the state untouched.
+    pub fn advance_soft_failed(&mut self, from: u64, size: usize) {
+        if self.thumb_next == Some(from) {
+            self.thumb_next = Some(from.wrapping_add(size as u64));
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecodeError {
     Truncated {

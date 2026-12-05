@@ -83,6 +83,12 @@ static void long_records(void) {
     assert(cs_disasm(handle,code,sizeof(code),0x8000,0,&records)==2);
     assert(records[0].size==24 && !memcmp(records[0].bytes,code+9,24));
     assert(records[1].address==0x8021 && !strcmp(records[1].mnemonic,"stop"));
+    cs_free(records,2);
+    assert(cs_option(handle,CS_OPT_DETAIL,CS_OPT_ON)==CS_ERR_OK);
+    assert(cs_disasm(handle,code,sizeof(code),0,0,&records)==2);
+    cs_regs rd, wr;
+    uint8_t nr=0,nw=0;
+    assert(cs_regs_access(handle,records,rd,&nr,wr,&nw)==CS_ERR_ARCH && cs_errno(handle)==CS_ERR_ARCH);
     cs_free(records,2);cs_close(&handle);
     code[0]=code[1]=0xff;code[32]=0x90;
     cs_opt_skipdata setup={"db",skip_block,NULL};

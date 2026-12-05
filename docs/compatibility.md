@@ -15,7 +15,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Missing |
 | 5 | SPARC | Default, big endian, V9 | Missing |
 | 6 | SystemZ | Default, big endian | Missing |
-| 7 | XCore | Default, big endian | Missing |
+| 7 | XCore | Default, big endian | Implemented |
 | 8 | M68K | 68000/010/020/030/040/060, big endian | Missing |
 | 9 | TMS320C64x | Little/big endian | Missing |
 | 10 | M680X | 6301, 6309, 6800/01/05/08/09, 6811, CPU12, HCS08 | Missing |
@@ -23,7 +23,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 12 | MOS65XX | 6502, 65C02, W65C02, 65816 including long M/X | Implemented |
 | 13 | WebAssembly | Default | Implemented. [Scope and verification](wasm.md) |
 | 14 | BPF | Classic/extended, little/big endian | Implemented |
-| 15 | RISC-V | RV32/64, compressed | Missing |
+| 15 | RISC-V | RV32/64, compressed | Implemented |
 | 16 | SuperH | SH2/2A/3/4/4A, DSP, FPU, big endian | Missing |
 | 17 | TriCore | 1.10/1.20/1.30/1.31/1.60/1.61/1.62 | Missing |
 
@@ -40,14 +40,14 @@ All 20 public `cs_*` functions are exported. The library implements version, sup
 | SYNTAX | Default, x86 Intel/AT&T/MASM, MOS65XX default/Motorola. ARM NOREGNAME uses r9 through r12 for the corresponding alias names. |
 | DETAIL | On/off. The Rust crate emits host-C-compatible architecture unions. Field and ordering differences appear in the differential report. |
 | MODE | Reconfiguration on an open supported architecture. Changing the mode resets stream state. |
-| MEM | Custom process-wide C allocators are missing. Rust owns decoded arrays and iterator slots, released with `cs_free`. |
-| SKIPDATA | Default stepping is one byte for x86, EVM and MOS, two for Thumb and four for ARM/ARM64. |
+| MEM | Client callbacks allocate and free C-visible handles, arrays, iterator slots and detail. The shim checks the five required callbacks and reports failed allocations. Rust owns internal decoder collections and formats text directly, including when a client installs a custom vsnprintf. The allocator that created a block frees it. The C realloc and vsnprintf callbacks must be present. The shim finalizes the size before allocating each array and writes formatted text directly to the record. |
+| SKIPDATA | Default stepping is one byte for x86, EVM, MOS and WebAssembly, two for Thumb, XCore and compressed RISC-V, four for ARM/ARM64 and base RISC-V, and eight for BPF. |
 | SKIPDATA_SETUP | Custom name, callback and user data. Bulk callbacks receive the entire input and offset. Iterator callbacks receive the remaining input and offset zero. A zero return stops decoding. A request larger than the remaining input stops decoding. Longer valid blocks advance by the full length and publish the first 24 bytes. Decoded EVM PUSH instructions publish the last 24 bytes. |
 | MNEMONIC | Custom per-instruction mnemonic and reset. |
 | UNSIGNED | Unsigned immediate rendering on AArch64, ARM integer immediates and x86. Option combinations remain under differential test. |
 | NO_BRANCH_OFFSET | The tag declares this option and accepts it as a no-op in its ARM dispatch. |
 
-The development API uses bit flags for syntax, aliases, explicit wide immediates, underlying instruction operands, compressed instruction detail and x86 operand order. Its `ONLY_OFFSET_BRANCH` and Xtensa `LITBASE` options also differ. The stable shim has its own `cs_option` dispatcher and stable constants. A separate Capstone 6 C ABI, custom allocator compatibility, Windows loader/CRT validation, 32-bit host layout validation and diet builds remain outstanding.
+The development API uses bit flags for syntax, aliases, explicit wide immediates, underlying instruction operands, compressed instruction detail and x86 operand order. Its `ONLY_OFFSET_BRANCH` and Xtensa `LITBASE` options also differ. The stable shim has its own `cs_option` dispatcher and stable constants. A separate Capstone 6 C ABI, callback-based printf formatting, Windows loader/CRT validation, 32-bit host layout validation and diet builds remain outstanding.
 
 ## Verification
 
@@ -62,6 +62,7 @@ python3 capstone-ffi/tools/inventory.py
 python3 capstone-ffi/tools/loader.py
 python3 capstone-ffi/tools/clients.py
 python3 capstone-ffi/tools/differential.py
+python3 capstone-ffi/tools/differential.py --arch AArch64 --strict
 python3 capstone-ffi/tools/binding_clients.py
 python3 capstone-ffi/tools/check_wasm.py
 python3 capstone-ffi/tools/check_mos65xx.py
@@ -70,7 +71,7 @@ python3 capstone-ffi/tools/results.py
 
 The client tests build unmodified stable C clients against both libraries and compare stdout and exit status. The fixture test uses the tag's Python binding with each shared library in a separate process. It compares every active row of `suite/MC/ARM`, `AArch64` and `X86` at address zero with the fixture's mode and syntax. Each row uses a fresh handle. The counts cover public fields, including register access and x86 encoding metadata, separately from text. Either comparison accepts `--strict` to fail on every omission or divergence. The reports under `target/stable-abi/{clients,differential}` include complete cases and field names.
 
-The shipping crate depends only on the safe native Opstone crate. The license and copyright notices for the official 5.0.9 headers and mapping data accompany the shim in [the stable Capstone license](../capstone-ffi/LICENSE-Capstone.txt). Generated Rust C layouts, names and metadata are checked in. Regeneration uses `capstone-ffi/tools/generate.py` after preparing the pinned reference, with bindgen 0.73.2, libclang, a C compiler and the pinned development checkout (set `CAPSTONE` when it is outside the sibling `capstone` directory). These tools and the reference C library are development dependencies.
+The shipping crate depends only on the safe native Opstone crate. The license and copyright notices for the official 5.0.9 headers and mapping data accompany the shim in [the stable Capstone license](../capstone-ffi/LICENSE-Capstone.txt). Generated Rust C layouts, names and metadata are checked in. Regeneration uses `capstone-ffi/tools/generate.py` after preparing the pinned reference, with bindgen 0.73.2, libclang, a C compiler and the pinned development checkout (set `CAPSTONE` when it is outside the sibling `capstone` directory). The ARM selector generator reads the stable LLVM decoding tables, public instruction mappings, operand access metadata and printer writeback cases. The stable shim uses the selected raw opcode to supply the 5.0.9 fields. These tools and the reference C library are development dependencies.
 
 ## Measured stable compatibility
 
@@ -78,20 +79,18 @@ The fixture corpus contains positive examples. A structured match requires ident
 
 | Fixture set | Cases | Decoded | Exact text | Exact structured | Exact rows |
 |---|---:|---:|---:|---:|---:|
-| AArch64 | 4,400 | 4,399 | 4,349 | 3,959 | 3,915 |
-| ARM | 5,691 | 5,569 | 5,477 | 3,354 | 3,320 |
-| X86 | 2,745 | 2,745 | 2,745 | 2,736 | 2,736 |
-| Total | 12,836 | 12,713 | 12,571 | 10,049 | 9,971 |
+| AArch64 | 4,400 | 4,400 | 4,400 | 4,400 | 4,400 |
+| ARM | 5,691 | 5,691 | 5,632 | 5,362 | 5,313 |
+| X86 | 2,745 | 2,745 | 2,745 | 2,737 | 2,737 |
+| Total | 12,836 | 12,836 | 12,777 | 12,499 | 12,450 |
 
 | Fixture set | Mismatches by field across the corpus |
 |---|---|
-| AArch64 | operands 403, access 92, flags 50, text 50, id 23, status 1 |
-| ARM | operands 1,223, groups 968, access 943, flags 624, read 271, status 122, text 92, id 82, write 44 |
-| X86 | operands 8, access 4, encoding 1 |
+| ARM | operands 271, access 129, flags 65, text 59, groups 22, id 1, read 1, write 1 |
+| X86 | operands 8, access 4 |
 
-The host C and Rust probes agree on 134 sizes, alignments and field offsets across 16 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.
+The host C and Rust probes agree on 162 sizes, alignments and field offsets across 22 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.
 
-15/17 unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The additional C controls passed.
+29/29 unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The public API controls and the custom allocator controls passed.
 
-- Exact program/configuration pairs include `mnemonic`, `arm64-basic`, `arm-basic`, `arm64-iter`, `arm64-detail`, `skipdata`, `x86-basic`, `x86-iter`, `x86-detail`, `evm-basic`, `evm-iter`, `evm-detail`, `mos-basic`, `mos-iter`, `mos-detail`.
-- Divergent program/configuration pairs include `arm-iter`, `arm-detail`.
+- Exact program/configuration pairs include `mnemonic`, `arm64-basic`, `arm-basic`, `arm64-iter`, `arm-iter`, `arm64-detail`, `arm-detail`, `skipdata`, `x86-basic`, `x86-iter`, `x86-detail`, `evm-basic`, `evm-iter`, `evm-detail`, `mos-basic`, `mos-iter`, `mos-detail`, `wasm-basic`, `wasm-iter`, `wasm-detail`, `bpf-basic`, `bpf-iter`, `bpf-detail`, `xcore-basic`, `xcore-iter`, `xcore-detail`, `riscv-basic`, `riscv-iter`, `riscv-detail`.

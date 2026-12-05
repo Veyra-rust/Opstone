@@ -2,6 +2,7 @@
 //! contracts of the stable C header. All decoder code resides in the safe opstone crate.
 #![allow(clippy::missing_safety_doc)]
 mod access;
+mod allocation;
 #[allow(dead_code, non_camel_case_types, non_upper_case_globals)]
 mod bindings;
 mod bpf;
@@ -18,7 +19,7 @@ use std::{
     ffi::{c_char, c_int, c_void, CStr},
     ptr, slice,
     sync::{
-        atomic::{AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicU32, Ordering},
         Arc, LazyLock, Mutex, MutexGuard,
     },
 };
@@ -51,65 +52,18 @@ struct Engine {
     config: Mutex<Config>,
     state: Mutex<StreamState>,
     err: AtomicU32,
+    heap: allocation::Heap,
+    _handle: allocation::Block,
 }
 static ENGINES: LazyLock<Mutex<HashMap<usize, Arc<Engine>>>> = LazyLock::new(Default::default);
-static NEXT: AtomicUsize = AtomicUsize::new(1);
 fn engine(id: usize) -> Option<Arc<Engine>> {
     lock(&ENGINES).get(&id).cloned()
 }
-struct Extra {
-    value: Box<cs_detail>,
-}
-struct Allocation {
-    len: usize,
-    detail: Vec<usize>,
-}
-#[derive(Default)]
-struct Memory {
-    blocks: HashMap<usize, Allocation>,
-    details: HashMap<usize, Extra>,
-}
-static MEMORY: LazyLock<Mutex<Memory>> = LazyLock::new(Default::default);
 fn empty_insn() -> cs_insn {
     unsafe { std::mem::zeroed() }
 }
-fn empty_extra() -> Extra {
-    Extra {
-        value: Box::new(unsafe { std::mem::zeroed() }),
-    }
-}
-fn fix_detail(slot: &mut cs_insn, extra: Option<Extra>, pool: &mut Memory) -> usize {
-    slot.detail = ptr::null_mut();
-    if let Some(mut d) = extra {
-        slot.detail = d.value.as_mut();
-        let key = slot.detail as usize;
-        pool.details.insert(key, d);
-        key
-    } else {
-        0
-    }
-}
-fn allocate(records: Vec<(cs_insn, Option<Extra>)>) -> *mut cs_insn {
-    let mut memory = lock(&MEMORY);
-    let mut owners = Vec::with_capacity(records.len());
-    let v = records
-        .into_iter()
-        .map(|(mut slot, extra)| {
-            owners.push(fix_detail(&mut slot, extra, &mut memory));
-            slot
-        })
-        .collect::<Vec<_>>()
-        .into_boxed_slice();
-    let len = v.len();
-    let p = Box::into_raw(v) as *mut cs_insn;
-    memory.blocks.insert(
-        p as usize,
-        Allocation {
-            len,
-            detail: owners,
-        },
-    );
-    p
+fn empty_detail() -> Box<cs_detail> {
+    Box::new(unsafe { std::mem::zeroed() })
 }
 #[no_mangle]
 pub unsafe extern "C" fn cs_version(major: *mut c_int, minor: *mut c_int) -> u32 {
@@ -140,7 +94,14 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
     if !translate::valid_mode(arch, mode) {
         return MODE;
     }
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let heap = match allocation::Heap::current() {
+        Ok(h) => h,
+        Err(e) => return e,
+    };
+    let Some(token) = heap.handle() else {
+        return 1;
+    };
+    let id = token.address;
     let config = Config {
         arch,
         mode,
@@ -159,6 +120,8 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
             config: Mutex::new(config),
             state: Mutex::default(),
             err: AtomicU32::new(OK),
+            heap,
+            _handle: token,
         }),
     );
     *out = id;
@@ -169,7 +132,8 @@ pub unsafe extern "C" fn cs_close(handle: *mut usize) -> u32 {
     let Some(handle) = handle.as_mut() else {
         return CSH;
     };
-    if lock(&ENGINES).remove(handle).is_none() {
+    let removed = lock(&ENGINES).remove(handle);
+    if removed.is_none() {
         return CSH;
     }
     *handle = 0;
@@ -207,7 +171,7 @@ unsafe fn copied_string(p: *const c_char) -> Option<String> {
 #[no_mangle]
 pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> u32 {
     if option == 4 {
-        return OPTION;
+        return allocation::setup(value);
     }
     let Some(h) = engine(handle) else {
         return CSH;
@@ -299,7 +263,7 @@ fn next(
     code: &[u8],
     offset: usize,
     pc: u64,
-) -> Option<(cs_insn, Option<Extra>, usize)> {
+) -> Option<(cs_insn, Option<Box<cs_detail>>, usize)> {
     let remaining = code.get(offset..)?;
     if remaining.is_empty() {
         return None;
@@ -322,9 +286,7 @@ fn next(
             cfg.mnemonic.get(&rec.id).unwrap_or(&rec.mnemonic),
         );
         ctext(&mut slot.op_str, &rec.args);
-        let extra = cfg.detail.then(|| Extra {
-            value: Box::new(rec.detail),
-        });
+        let extra = cfg.detail.then(|| Box::new(rec.detail));
         (rec.size, extra, false)
     } else {
         let minimum = match cfg.arch {
@@ -408,7 +370,10 @@ pub unsafe extern "C" fn cs_disasm(
     }
     let n = records.len();
     if n != 0 {
-        *out = allocate(records);
+        *out = allocation::allocate(&h, records);
+        if (*out).is_null() {
+            return 0;
+        }
     }
     n
 }
@@ -417,18 +382,12 @@ pub extern "C" fn cs_malloc(handle: usize) -> *mut cs_insn {
     let Some(h) = engine(handle) else {
         return ptr::null_mut();
     };
-    let extra = lock(&h.config).detail.then(empty_extra);
-    allocate(vec![(empty_insn(), extra)])
+    let extra = lock(&h.config).detail.then(empty_detail);
+    allocation::allocate(&h, vec![(empty_insn(), extra)])
 }
 #[no_mangle]
 pub unsafe extern "C" fn cs_free(p: *mut cs_insn, _count: usize) {
-    let mut mem = lock(&MEMORY);
-    if let Some(owner) = mem.blocks.remove(&(p as usize)) {
-        for key in owner.detail {
-            mem.details.remove(&key);
-        }
-        drop(Box::from_raw(ptr::slice_from_raw_parts_mut(p, owner.len)));
-    }
+    allocation::release(p);
 }
 #[no_mangle]
 pub unsafe extern "C" fn cs_disasm_iter(
@@ -450,18 +409,12 @@ pub unsafe extern "C" fn cs_disasm_iter(
     let Some(data) = bytes(*code, *size) else {
         return false;
     };
-    let Some((mut r, e, advance)) = next(&cfg, &h.state, data, 0, *address) else {
+    let Some((r, e, advance)) = next(&cfg, &h.state, data, 0, *address) else {
         return false;
     };
-    let mut mem = lock(&MEMORY);
-    let Some(owner) = mem.blocks.get(&(slot as usize)) else {
+    if !allocation::replace(slot, r, e) {
         return false;
-    };
-    let old = owner.detail[0];
-    mem.details.remove(&old);
-    let key = fix_detail(&mut r, e, &mut mem);
-    mem.blocks.get_mut(&(slot as usize)).unwrap().detail[0] = key;
-    slot.write(r);
+    }
     *code = (*code).add(advance);
     *size -= advance;
     *address = address.wrapping_add(advance as u64);
@@ -471,6 +424,9 @@ fn name(handle: usize, id: u32, kind: char) -> *const c_char {
     engine(handle)
         .and_then(|h| {
             let cfg = lock(&h.config);
+            if cfg.arch == 0 && kind == 'r' && cfg.syntax == 3 && (75..=78).contains(&id) {
+                return Some([c"r9", c"r10", c"r11", c"r12"][(id - 75) as usize]);
+            }
             if cfg.arch == 3 && kind == 'r' && id == 25 {
                 return Some(match cfg.mode {
                     2 => c"flags",
@@ -566,6 +522,9 @@ pub unsafe extern "C" fn cs_regs_access(
     }
     info(h, p, |arch, d| {
         if !matches!(arch, 0 | 1 | 3 | 14) {
+            if let Some(engine) = engine(h) {
+                engine.err.store(ARCH, Ordering::Relaxed);
+            }
             return ARCH;
         }
         let (reads, writes) = access::registers(arch, d);

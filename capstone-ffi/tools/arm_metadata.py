@@ -41,3 +41,13 @@ def emit(upstream,dest,records,values):
         lines.append(f'    "{n.lower()}" => {i},')
     lines+=["    _ => return None,","})}"]
     dest.with_name("arm_sysregs.rs").write_text("\n".join(lines)+"\n")
+    a64=(upstream/"bindings/python/capstone/arm64_const.py").read_text()
+    ids=dict(re.findall(r'^(ARM64_(?:IC|DC|TLBI|AT)_\w+) = (\d+)$',a64,re.M))
+    table=(upstream/"arch/AArch64/AArch64Mapping.c").read_text().split("sys_op_name_map[]",1)[1].split("};",1)[0]
+    rows=re.findall(r'\{\s*(ARM64_(?:IC|DC|TLBI|AT)_\w+),\s*"([^"]+)"',table)
+    assert len(rows)>100
+    lines=["// Generated from Capstone 5.0.9's AArch64 system operation enumerations.",
+           "pub(super) fn public_value(name:&str)->u32 { match name {"]
+    for key,n in rows:lines.append(f'    "{n}" => {ids[key]},')
+    lines+=["    _ => 0,","}}"]
+    dest.with_name("arm64_sysops.rs").write_text("\n".join(lines)+"\n")

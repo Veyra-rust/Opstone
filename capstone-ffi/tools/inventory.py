@@ -9,7 +9,7 @@ root=Path(__file__).resolve().parents[2]
 work=root/"target/stable-abi"
 libname="libcapstone.dylib" if sys.platform=="darwin" else "libcapstone.so"
 arches=["ARM","ARM64","MIPS","X86","PPC","SPARC","SYSZ","XCORE","M68K","TMS320C64X","M680X","EVM","MOS65XX","WASM","BPF","RISCV","SH","TRICORE"]
-modes={0:[0,16,48,64,80,112,1<<31,(1<<31)|16],1:[0,1<<31],3:[0,2,4,8,2|4,4|8,1<<31],11:[0,1,2,1<<31],12:[0,2,4,8,16,32,64,96,16|32,0x6e,1<<31]}
+modes={0:[0,16,48,64,80,112,1<<31,(1<<31)|16],1:[0,1<<31],3:[0,2,4,8,2|4,4|8,1<<31],7:[0,1,1<<31],11:[0,1,2,1<<31],13:[0,1,1<<31],15:[0,1,2,3,4,5,6,7,8,1<<31],14:[0,1,(1<<31),(1<<31)|1,2],12:[0,2,4,8,16,32,64,96,16|32,0x6e,1<<31]}
 options=[(1,n) for n in range(6)]+[(2,3),(5,3),(8,3),(9,3),(3,1)]
 results={}
 for variant in ("reference","rust/release"):

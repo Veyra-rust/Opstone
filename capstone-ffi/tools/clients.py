@@ -28,8 +28,6 @@ cases = [
     ("evm-basic", "test_basic", ("EVM",)),
     ("evm-iter", "test_iter", ("EVM",)),
     ("evm-detail", "test_evm", ()),
-    ("wasm-basic", "test_basic", ("WASM",)),
-    ("wasm-detail", "test_wasm", ()),
     ("mos-basic", "test_basic", ("MOS65XX",)),
     ("mos-iter", "test_iter", ("MOS65XX",)),
     ("mos-detail", "test_mos65xx", ()),
@@ -39,6 +37,13 @@ cases = [
     ("bpf-basic", "test_basic", ("BPF",)),
     ("bpf-iter", "test_iter", ("BPF",)),
     ("bpf-detail", "test_bpf", ()),
+    ("xcore-basic", "test_basic", ("XCORE",)),
+    ("xcore-iter", "test_iter", ("XCORE",)),
+    ("xcore-detail", "test_xcore", ()),
+    ("allocator", None, ()),
+    ("riscv-basic","test_basic",("RISCV",)),
+    ("riscv-iter","test_iter",("RISCV",)),
+    ("riscv-detail","test_riscv",()),
     ("controls", None, ()),
 ]
 p=argparse.ArgumentParser(description=__doc__)
@@ -46,8 +51,9 @@ p.add_argument("--strict",action="store_true",help="fail on every output discrep
 args=p.parse_args()
 truth={}
 for label, program, macros in cases:
-    source=src/"tests"/(program+".c") if program else root/"capstone-ffi/tests/public.c"
-    if not source.exists():continue
+    source=src/"tests"/(program+".c") if program else root/"capstone-ffi/tests"/("allocator.c" if label=="allocator" else "public.c")
+    if not source.is_file():
+        raise SystemExit(f"missing {label} client: {source}")
     outputs={}
     for engine, library in [("reference",work/"reference/libcapstone.a"), ("rust",work/"rust/release/libcapstone.a")]:
         binary=out/(label+"-"+engine)

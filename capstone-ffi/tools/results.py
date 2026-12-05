@@ -22,8 +22,9 @@ print("\n| Fixture set | Mismatches by field across the corpus |")
 print("|---|---|")
 for a,c in sorted(fields.items()):
     print("|",a,"|",", ".join(f"{k} {v:,}" for k,v in c.most_common()),"|")
-print("\nThe host C and Rust probes agree on 134 sizes, alignments and field offsets across 16 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.\n")
-programs={k:v for k,v in clients.items() if k!="controls"}
-print(f"{sum(v['exact'] for v in programs.values())}/{len(programs)} unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The additional C controls {'passed' if clients['controls']['exact'] else 'failed'}.\n")
+print("\nThe host C and Rust probes agree on 162 sizes, alignments and field offsets across 22 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.\n")
+programs={k:v for k,v in clients.items() if k not in ("controls","allocator")}
+print(f"{sum(v['exact'] for v in programs.values())}/{len(programs)} unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The public API controls and the custom allocator controls {'passed' if all(clients[k]['exact'] for k in ('controls', 'allocator')) else 'failed'}.\n")
 for matched in (True,False):
+    if not any(v["exact"] == matched for v in programs.values()):continue
     print(("- Exact" if matched else "- Divergent")+" program/configuration pairs include "+", ".join(f"`{k}`" for k,v in programs.items() if v['exact']==matched)+".")

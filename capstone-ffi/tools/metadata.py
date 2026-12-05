@@ -47,3 +47,5 @@ def generate(upstream, dest):
     emit(upstream, dest, records, values)
     from arm_metadata import emit as emit_arm
     emit_arm(upstream, dest, records, values)
+    from arm_selector import emit as emit_selector
+    emit_selector(upstream, dest, records, values)
