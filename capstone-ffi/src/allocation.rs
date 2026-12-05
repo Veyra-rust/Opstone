@@ -162,6 +162,9 @@ impl Heap {
         block.layout = layout;
         Some(())
     }
+    pub(super) fn option_block<T>(&self) -> Option<Block> {
+        self.block::<T>(1, Request::Uninitialized)
+    }
     pub(super) fn handle(&self) -> Option<Block> {
         self.block::<usize>(1, Request::Handle)
     }

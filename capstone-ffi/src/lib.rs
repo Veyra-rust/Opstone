@@ -14,6 +14,7 @@ mod mips;
 mod powerpc;
 mod mos;
 mod names;
+mod options;
 mod riscv;
 mod sh;
 mod tricore;
@@ -54,10 +55,11 @@ struct Config {
     detail: bool,
     skip: bool,
     unsigned: bool,
-    data_mnemonic: String,
+    skip_width: usize,
+    data_mnemonic: usize,
     callback: cs_skipdata_cb_t,
     user_data: usize,
-    mnemonic: HashMap<u32, String>,
+    mnemonic: HashMap<u32, options::CustomName>,
 }
 struct Engine {
     config: Mutex<Config>,
@@ -123,7 +125,8 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
         detail: false,
         skip: false,
         unsigned: false,
-        data_mnemonic: ".byte".into(),
+        skip_width: 0,
+        data_mnemonic: 0,
         callback: None,
         user_data: 0,
         mnemonic: HashMap::new(),
@@ -179,9 +182,6 @@ pub extern "C" fn cs_strerror(code: u32) -> *const c_char {
     }
     .as_ptr()
 }
-unsafe fn copied_string(p: *const c_char) -> Option<String> {
-    (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
-}
 #[no_mangle]
 pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> u32 {
     if option == 4 {
@@ -190,10 +190,17 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
     let Some(h) = engine(handle) else {
         return CSH;
     };
+    if option == 7 {
+        return options::rename(&h, (value as *const cs_opt_mnem).as_ref());
+    }
     let mut cfg = lock(&h.config);
     let result = match option {
         1 | 3 if cfg.arch == 13 => OPTION,
         1 if cfg.arch == 8 => OK,
+        1 if cfg.arch == 9 => {
+            cfg.syntax |= value;
+            OK
+        }
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 4 => {
             cfg.syntax = value;
@@ -238,29 +245,21 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             } else {
                 value as u32
             };
-            *lock(&h.state) = StreamState::default();
             OK
         }
         3 => OPTION,
         5 => {
             cfg.skip = value == 3;
+            if cfg.skip && cfg.skip_width == 0 {
+                cfg.skip_width = options::skip_width(&cfg);
+            }
             OK
         }
         6 => {
             if let Some(s) = (value as *const cs_opt_skipdata).as_ref() {
-                cfg.data_mnemonic = copied_string(s.mnemonic).unwrap_or_else(|| ".byte".into());
+                cfg.data_mnemonic = s.mnemonic as usize;
                 cfg.callback = s.callback;
                 cfg.user_data = s.user_data as usize;
-            }
-            OK
-        }
-        7 => {
-            if let Some(m) = (value as *const cs_opt_mnem).as_ref() {
-                if let Some(s) = copied_string(m.mnemonic) {
-                    cfg.mnemonic.insert(m.id, s);
-                } else {
-                    cfg.mnemonic.remove(&m.id);
-                }
             }
             OK
         }
@@ -268,18 +267,25 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             cfg.unsigned = value != 0;
             OK
         }
-        9 => OK,
-        _ => OPTION,
+        1 => OPTION,
+        _ if matches!(cfg.arch, 2 | 13) => OPTION,
+        _ => OK,
     };
-    h.err.store(result, Ordering::Relaxed);
+    if option == 1 && result == OPTION && matches!(cfg.arch, 3 | 12) {
+        h.err.store(OPTION, Ordering::Relaxed);
+    }
     result
 }
 fn ctext(dst: &mut [c_char], s: &str) {
-    for (d, &v) in dst.iter_mut().take(s.len()).zip(s.as_bytes()) {
-        *d = v as c_char;
+    cbytes(dst, s.as_bytes());
+}
+fn cbytes(dst: &mut [c_char], source: &[u8]) {
+    let count = source.len().min(dst.len().saturating_sub(1));
+    for (d, &byte) in dst.iter_mut().zip(&source[..count]) {
+        *d = byte as c_char;
     }
-    if let Some(last) = dst.last_mut() {
-        *last = 0;
+    if let Some(end) = dst.get_mut(count) {
+        *end = 0;
     }
 }
 unsafe fn bytes<'a>(p: *const u8, size: usize) -> Option<&'a [u8]> {
@@ -316,22 +322,19 @@ fn next(
             ctext(&mut slot.op_str, &rec.args);
         }
         if let Some(name) = cfg.mnemonic.get(&rec.id) {
-            slot.mnemonic.fill(0);
-            ctext(&mut slot.mnemonic, name);
+            let table = if cfg.arch == 14 && cfg.mode & 1 != 0 {
+                Some(&translate::BPF_EXTENDED)
+            } else {
+                translate::names(cfg.arch)
+            };
+            if let Some(canonical) = table.and_then(|t| t.lookup('i', rec.id)) {
+                name.apply(canonical, &mut slot.mnemonic);
+            }
         }
         let extra = cfg.detail.then(|| Box::new(rec.detail));
         (rec.size, extra, false)
     } else {
-        let minimum = match cfg.arch {
-            0 if cfg.mode & 16 != 0 => 2,
-            0..=2 | 4 | 5 => 4,
-            6 | 7 | 8 | 16 | 17 => 2,
-            9 => 4,
-            14 => 8,
-            15 if cfg.mode & 4 != 0 => 2,
-            15 => 4,
-            _ => 1,
-        };
+        let minimum = cfg.skip_width;
         if !cfg.skip || remaining.len() < minimum {
             return None;
         }
@@ -348,7 +351,13 @@ fn next(
         if n == 0 || n > remaining.len() {
             return None;
         }
-        ctext(&mut slot.mnemonic, &cfg.data_mnemonic);
+        // cs_opt_skipdata retains the caller's mnemonic pointer.
+        let name = if cfg.data_mnemonic == 0 {
+            c".byte"
+        } else {
+            unsafe { CStr::from_ptr(cfg.data_mnemonic as *const c_char) }
+        };
+        cbytes(&mut slot.mnemonic, name.to_bytes());
         heap.format_skipdata(&mut slot.op_str, &remaining[..n]);
         (n, None, true)
     };
@@ -427,6 +436,9 @@ pub unsafe extern "C" fn cs_disasm_iter(
     let Some(h) = engine(handle) else {
         return false;
     };
+    if *size == 0 {
+        return false;
+    }
     let cfg = lock(&h.config).clone();
     h.err.store(OK, Ordering::Relaxed);
     let Some(data) = bytes(*code, *size) else {
@@ -561,15 +573,15 @@ pub unsafe extern "C" fn cs_regs_access(
 }
 unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Option<u32>) -> i32 {
     info(h, p, |arch, x| {
-        // 5.0.9 has a SuperH case for cs_op_index but omits it from cs_op_count.
-        if arch == 16 {
-            let code = if occurrence.is_none() { HANDLE } else { OK };
-            if let Some(engine) = engine(h) {
-                engine.err.store(code, Ordering::Relaxed);
-            }
-            if occurrence.is_none() {
-                return -1;
-            }
+        // The stable cs_op_count switch omits SuperH.
+        let missing = arch == 16 && occurrence.is_none();
+        if let Some(engine) = engine(h) {
+            engine
+                .err
+                .store(if missing { HANDLE } else { OK }, Ordering::Relaxed);
+        }
+        if missing {
+            return -1;
         }
         let d = &x.__bindgen_anon_1;
         let mut n = 0;
@@ -615,9 +627,9 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             };
             if t == Some(kind) {
                 n += 1;
-                if occurrence == Some(n) {
-                    return i as i32;
-                }
+            }
+            if occurrence == Some(n) {
+                return i as i32;
             }
         }
         if occurrence.is_some() {

@@ -39,11 +39,11 @@ All 20 public `cs_*` functions are exported. The library implements version, sup
 |---|---|
 | SYNTAX | Default, x86 Intel/AT&T/MASM, MOS65XX default/Motorola. ARM NOREGNAME uses r9 through r12 for the corresponding alias names. |
 | DETAIL | On/off. The Rust crate emits host-C-compatible architecture unions. Field and ordering differences appear in the differential report. |
-| MODE | Reconfiguration on an open supported architecture. Changing the mode resets stream state. |
+| MODE | Reconfiguration on an open supported architecture. Architecture handlers apply mode changes independently. Skip-data keeps the width selected at its first enable. |
 | MEM | The registered allocator owns C-visible handles, arrays, iterator slots and detail. Bulk arrays use the reference's 32-record first chunk, grow through the registered realloc and shrink to their final size. Allocation failure releases the entire partial result. The registered vsnprintf receives the stable format and promoted byte for every skip-data fragment. EVM and WebAssembly also forward their instruction formatter calls, including their native printf formats and buffer lengths. Other architecture printers emit text directly in Rust. |
 | SKIPDATA | Default stepping is one byte for x86, EVM, MOS and WebAssembly, two for Thumb, XCore and compressed RISC-V, four for ARM/ARM64 and base RISC-V, and eight for BPF. |
-| SKIPDATA_SETUP | Custom name, callback and user data. Bulk callbacks receive the entire input and offset. Iterator callbacks receive the remaining input and offset zero. A zero return stops decoding. A request larger than the remaining input stops decoding. Longer valid blocks advance by the full length and publish the first 24 bytes. Decoded EVM PUSH instructions publish the last 24 bytes. |
-| MNEMONIC | Custom per-instruction mnemonic and reset. |
+| SKIPDATA_SETUP | Custom name, callback and user data. Bulk callbacks receive the entire input and offset. Iterator callbacks receive the remaining input and offset zero. The caller owns the custom mnemonic buffer and may update its contents. A zero return stops decoding. A request larger than the remaining input stops decoding. Longer valid blocks advance by the full length and publish the first 24 bytes. Decoded EVM PUSH instructions publish the last 24 bytes. |
+| MNEMONIC | Custom per-instruction mnemonic and reset. The registered allocator owns new name nodes. Prefix replacement retains width and condition suffixes when the resulting name fits. |
 | UNSIGNED | Unsigned immediate rendering on AArch64, ARM integer immediates and x86. Option combinations remain under differential test. |
 | NO_BRANCH_OFFSET | The tag declares this option and accepts it as a no-op in its ARM dispatch. |
 

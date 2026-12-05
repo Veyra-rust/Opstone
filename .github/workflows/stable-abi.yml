@@ -48,6 +48,7 @@ jobs:
           python3 tools/stable/gen_mos65xx.py target/capstone-git --check
       - name: Check ABI layouts and run the original binary
         run: |
+          python3 capstone-ffi/tools/check_runtime.py
           python3 capstone-ffi/tools/layout.py
           python3 capstone-ffi/tools/loader.py
       - name: Compare original C clients and Python binding records
