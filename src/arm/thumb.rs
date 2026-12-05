@@ -340,6 +340,7 @@ pub(super) fn decode(mut c: Ctx, h: u32) -> Result<Instruction, DecodeError> {
                     state = advance(state);
                 }
                 let mut i = c.instruction(Id::IT, &name, vec![]);
+                i.predicate_mask = Some(mve::mask_detail(&name[2..]));
                 i.write(R::ITSTATE);
                 i
             }

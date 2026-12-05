@@ -2,7 +2,7 @@
 
 **Status on 5 December 2026.** Opstone ships three native Rust backends. AArch64 has a passing example for every opcode in the pinned decoder. Both x86 modes match the tested Intel-syntax records. AArch32 matches all 42 ARM and 45 Thumb instructions in the compiler samples. Its largest remaining coverage gap is Thumb-2.
 
-The measurements below cover Opstone `c9a7507` against Capstone `3fac3cf`. The library builds offline with zero Cargo dependencies. Opstone owns the Rust decoding and formatting code. The checked-in tables derive from attributed Capstone and LLVM sources. [Measured Opstone revision](https://github.com/Veyra-rust/Opstone/commit/c9a7507754681b9ecfea0cf63585596555b61788) · [Attribution](NOTICE)
+The original AArch64, Intel x86 and compiled-stream baselines cover Opstone `c9a7507` against Capstone `3fac3cf`. The ARM fixture table includes the later scalar and Thumb changes. The library builds offline with zero Cargo dependencies. Opstone owns the Rust decoding and formatting code. The checked-in tables derive from attributed Capstone and LLVM sources. [Measured Opstone revision](https://github.com/Veyra-rust/Opstone/commit/c9a7507754681b9ecfea0cf63585596555b61788) · [Attribution](NOTICE)
 
 ## What ships today
 
@@ -17,14 +17,14 @@ The exact AArch64 and multi-mode checks use different corpora. Each report recor
 
 ## Where ARM compatibility is partial
 
-These counts combine valid upstream YAML and legacy fixture rows. A full match requires agreement on both structured fields and formatted text.
+The following counts use valid ARM and Thumb records in the native reference's legacy and YAML fixtures after the scalar, loop, predicate and MVE transfer changes. An exact record agrees on structure and text. Mutated inputs and whole streams have separate reports.
 
-| Mode | Valid in Capstone | Full match | Both decoded, fields or text differ | Opstone did not decode |
+| Mode | Valid in Capstone 6 | Exact records | Both decoded, fields or text differ | Opstone did not decode |
 | --- | ---: | ---: | ---: | ---: |
-| A32 | 7,564 | 6,571 | 280 | 713 |
-| Thumb and Thumb-2 | 11,811 | 8,995 | 170 | 2,646 |
+| A32 | 7,561 | 7,063 | 6 | 492 |
+| Thumb and Thumb-2 | 11,808 | 10,654 | 136 | 1,018 |
 
-In A32, the same assembly can carry different metadata. For `add r1, r2, r3, lsl r4`, Capstone reports reads of `r2` and `r3`. Opstone also reports the shift-count register `r4`. In Thumb-2, missing instructions account for most of the gap. Upstream examples frequently exercise low-overhead loops and M-profile Vector Extension (MVE) loads and stores. [Field differences and missing families](docs/multimode-results.md#measured-compatibility)
+The scalar suite matched all 7,904 cases for register-controlled shifts, indexed multiply, status transfers and exception transfers. Thumb matched all 1,536 upstream records in the selected loop, predicate and transfer families, plus 33,964 focused requests across both byte orders. Remaining gaps include MVE comparisons, conversions, reductions and widening shifts. Some decoded complex vector instructions carry a different rotation operand. [A32 field checks](docs/arm-scalar.md) · [Thumb coverage and stream tests](docs/thumb-mve.md)
 
 ## Veyra integration
 
@@ -34,8 +34,8 @@ In A32, the same assembly can carry different metadata. For `add r1, r2, r3, lsl
 
 | Priority | Work remaining | How to verify completion |
 | --- | --- | --- |
-| Next · A32 records | Resolve read/write and shift differences. Add missing forms of vector multiply, status-register transfers and store-return-state instructions. | Compare the affected fixture rows by ID, operand, access, register set and text. Record any intentionally different semantics with an encoding and a regression test. |
-| Next · Thumb-2 coverage | Implement missing low-overhead loop forms such as `wls` and `le`, MVE vector loads and stores, and VPT/VPST vector predication across successive instructions. | Check branch targets, vector addressing and predicated instruction sequences against the reference. Rerun the narrow Thumb sweep to catch regressions in existing IT behavior. |
+| Next · A32 and Thumb detail | Resolve the remaining mismatches in jointly decoded records, including complex rotations. Record upstream differences in register or predicate metadata with minimal examples. | Compare types, values, register access, text and stream effects independently. |
+| Next · Thumb-2 coverage | Extend the remaining MVE comparisons, fixed-point conversions, reductions and widening shifts. | Rerun both endian modes, the original fixture streams and encoding-boundary mutations for each family. |
 | Downstream · Veyra adoption | Review and land the verified six-mode default patch in Veyra. | Run Veyra’s integration checks again at the revision selected for adoption. |
 | Performance · x86 decoding | Profile operand decoding and register-access construction on x86. On the Apple M4 compiler corpus, x86-64 delivered 4.93 million instructions/s end to end against Capstone’s 5.59 million. | Publish before-and-after decode, format and end-to-end medians on the same corpus and settings. Repeat the opcode and seeded-input comparisons after each optimization. |
 | Later · another architecture | Choose the next instruction set from a concrete consumer workload. Reuse the backend trait, stream iterator, typed errors, formatting interface and differential harness. | Deliver one native backend that builds offline, with pinned reference inputs, field-level fixture results, explicit coverage gaps and a release benchmark. |

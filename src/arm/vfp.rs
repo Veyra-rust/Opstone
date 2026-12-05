@@ -236,6 +236,66 @@ fn conversion(c: Ctx, w: u32, p: Precision, d: R) -> Option<Instruction> {
     Some(i)
 }
 
+pub(super) fn status_transfer(c: Ctx, word: u32) -> Option<Result<Instruction, DecodeError>> {
+    if word >> 28 == 15 || word & 0x0fe0_0fff != 0x0ee0_0a10 {
+        return None;
+    }
+    let read = word & (1 << 20) != 0;
+    let rt = (word >> 12) & 15;
+    let selector = (word >> 16) & 15;
+    let status = match selector {
+        0 => R::FPSID,
+        1 => R::FPSCR,
+        2 if c.v8 => R::FPSCR_NZCVQC,
+        5 if read => R::MVFR2,
+        6 if read => R::MVFR1,
+        7 if read => R::MVFR0,
+        8 => R::FPEXC,
+        9 => R::FPINST,
+        10 => R::FPINST2,
+        12 if c.v8 && c.mclass => R::VPR,
+        13 if c.v8 && c.mclass => R::P0,
+        14 if c.v8 => R::FPCXTNS,
+        15 if c.v8 => R::FPCXTS,
+        _ => return Some(Err(c.invalid())),
+    };
+    if read {
+        let flags = status == R::FPSCR && rt == 15;
+        let destination = if flags { R::APSR_NZCV } else { gpr(rt) };
+        let mut i = c.instruction(
+            Id::VMRS,
+            "vmrs",
+            vec![operand(destination, WR), operand(status, RD)],
+        );
+        if selector < 12 {
+            i.read(if flags { R::FPSCR_NZCV } else { R::FPSCR });
+        }
+        if flags {
+            i.flags(false);
+        }
+        return Some(Ok(i));
+    }
+    // The extended VMSR opcodes have a literal sysreg in the printer and a
+    // single GPR in Capstone's operand detail. Preserve both representations.
+    let extended = selector == 2 || selector >= 12;
+    let mut operands = Vec::with_capacity(2);
+    if !extended {
+        operands.push(operand(status, WR));
+    }
+    operands.push(reg(rt, RD));
+    let mut i = c.instruction(Id::VMSR, "vmsr", operands);
+    if extended {
+        i.implicit_status_destination = Some(status);
+        if status == R::VPR {
+            i.write(R::VPR);
+        }
+    } else {
+        i.write(R::FPSCR);
+        i.updates_flags = true;
+    }
+    Some(Ok(i))
+}
+
 pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
     let p = match (w >> 8) & 15 {
         9 => Precision::Half,
@@ -308,26 +368,6 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
             },
             operands,
         ));
-    }
-    if w & 0x0fef_0fff == 0x0ee1_0a10 {
-        let rt = (w >> 12) & 15;
-        let dest = if load && rt == 15 {
-            R::APSR_NZCV
-        } else {
-            gpr(rt)
-        };
-        let (id, ops) = if load {
-            (Id::VMRS, vec![operand(dest, WR), operand(R::FPSCR, RD)])
-        } else {
-            (Id::VMSR, vec![operand(R::FPSCR, WR), reg(rt, RD)])
-        };
-        let mut i = c.instruction(id, id.name()?, ops);
-        i.updates_flags = !load || rt == 15;
-        if load && rt == 15 {
-            i.read(R::FPSCR_NZCV);
-            i.write(R::CPSR);
-        }
-        return Some(i);
     }
     if w & 0x0f00_0010 == 0x0e00_0000 {
         arithmetic(c, w, p)

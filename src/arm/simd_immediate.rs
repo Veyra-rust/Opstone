@@ -76,8 +76,10 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>>
         },
     ];
     let mnemonic = format!("{}.{suffix}", id.name().expect("named SIMD instruction"));
-    let mut i = c.instruction(id, &mnemonic, operands);
+    let ctx = if mve { Ctx { cc: None, ..c } } else { c };
+    let mut i = ctx.instruction(id, &mnemonic, operands);
     i.writeback = tied;
-    i.unsigned_immediates = true;
+    i.vector_predicable = mve;
+    i.unsigned_immediate_mask = Some(u64::MAX);
     Some(Ok(i))
 }

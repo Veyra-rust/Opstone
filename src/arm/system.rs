@@ -108,17 +108,83 @@ fn status(c: Ctx, w: u32) -> Option<Instruction> {
         if explicit {
             args.extend([imm(bits), imm(rot)]);
         } else {
-            args.push(imm(value));
+            args.push(imm(value as i32));
         }
     } else {
         args.push(reg(if thumb { (w >> 16) & 15 } else { w & 15 }, RD));
     }
     let mut i = c.instruction(Id::MSR, "msr", args);
     i.decimal_immediates = explicit;
+    if !explicit {
+        i.unsigned_immediate_mask = Some(u64::from(u32::MAX));
+    }
     i.flags(false);
     Some(i)
 }
+fn srs(c: Ctx, w: u32) -> Option<Instruction> {
+    let id = match c.mode {
+        Mode::Arm if w & 0xfe5f_ffe0 == 0xf84d_0500 => {
+            [Id::SRSDA, Id::SRSIA, Id::SRSDB, Id::SRSIB][((w >> 23) & 3) as usize]
+        }
+        Mode::Thumb if !c.mclass => match w & 0xffdf_ffe0 {
+            0xe80d_c000 => Id::SRSDB,
+            0xe98d_c000 => Id::SRSIA,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let update = w & (1 << 21) != 0;
+    let mut operands = Vec::with_capacity(2);
+    if c.mode == Mode::Thumb {
+        operands.push(reg(13, if update { RW } else { WR }));
+    }
+    operands.push(imm(w & 31));
+    let mut i = c.instruction(id, id.name()?, operands);
+    i.base_bang = update;
+    Some(i)
+}
+
+fn rfe(c: Ctx, w: u32) -> Option<Instruction> {
+    let rn = (w >> 16) & 15;
+    let update = w & (1 << 21) != 0;
+    if c.mode == Mode::Thumb {
+        let id = match w & 0xffd0_ffff {
+            0xe810_c000 if !c.mclass => Id::RFEDB,
+            0xe990_c000 if !c.mclass => Id::RFEIA,
+            _ => return None,
+        };
+        let mut i = c.instruction(id, id.name()?, vec![reg(rn, RD)]);
+        i.base_bang = update;
+        i.write(R::PC);
+        i.flow = if c.cc.is_some() {
+            Flow::Conditional
+        } else {
+            Flow::Return
+        };
+        return Some(i);
+    }
+    if w & 0xfe50_0000 != 0xf810_0000 || (w & 0xffff != 0xa00 && !update) {
+        return None;
+    }
+    let mode = ((w >> 23) & 3) as usize;
+    let id = [Id::RFEDA, Id::RFEIA, Id::RFEDB, Id::RFEIB][mode];
+    let mut addr = memory(rn, None, 0, false, RD);
+    if w & 0xffff != 0xa00 {
+        // The pinned LDM-with-writeback decoder also accepts these words. Its
+        // synthetic mode immediate occupies the memory base register slot.
+        if let OperandValue::Memory(ref mut m) = addr.value {
+            m.base = [R::CPSR, R::APSR, R::FPCXTNS, R::APSR_NZCV][mode];
+        }
+    }
+    let mut i = c.instruction(id, id.name()?, vec![addr]);
+    i.writeback = update;
+    Some(i)
+}
+
 pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
+    if let Some(i) = srs(c, w).or_else(|| rfe(c, w)) {
+        return Some(i);
+    }
     let thumb = c.mode == Mode::Thumb;
     if let Some(i) = status(c, w) {
         return Some(i);

@@ -70,7 +70,7 @@ The run compared 42,568 source cases and streams from 37,783 unique mode/address
 | Random | x86-32 | 3,977 | 3,977 | 3,977 | 3,977 | 3,977 |
 | Random | x86-64 | 3,567 | 3,567 | 3,567 | 3,567 | 3,567 |
 
-Whole-stream checks preserve Thumb IT state, including IT and ITE controls. M-profile vector VPT/VPST state and MVE instruction families remain partially implemented. The scalar field comparison uses isolated instructions, so whole-stream VPT behavior is outside these figures.
+This baseline included scalar IT and ITE stream controls. A later comparison covers VPT/VPST streams and the low-overhead loop and MVE memory families. [Thumb MVE results](thumb-mve.md)
 
 | Mode | Most frequently missed mnemonics | Most frequent field differences on jointly decoded inputs |
 |---|---|---|
@@ -81,7 +81,9 @@ Whole-stream checks preserve Thumb IT state, including IT and ITE controls. M-pr
 
 A full list of unimplemented mnemonics and their overlapping Capstone feature groups appears in `summary.json`. The corpus includes extension-heavy tests. Row counts weight the encoding examples supplied by upstream and do not estimate the frequency of instructions in an application.
 
-For example, Opstone includes a shift-count register in A32 register reads for `add r1, r2, r3, lsl r4`. Both engines preserve the structured shift by R4. Capstone lists only R2 and R3 in its register-read set. Residual ARM differences also include the operands and formatting of some complex vector rotations. The Thumb gaps include low-overhead loop controls, vector predication and MVE vector loads and stores.
+The subsequent scalar-field sweep matched all 7,904 records for register-controlled shifts, status transfers, exception transfers, register-list carets and indexed vector multiply. [Scalar checks and register-access conventions](arm-scalar.md)
+
+Residual ARM differences include some MVE comparisons, conversions, reductions and complex vector rotation operands. The subsequent Thumb check matched all 1,536 upstream records for the selected loop, predicate and transfer families. [Thumb coverage and commands](thumb-mve.md)
 
 ## Release throughput
 

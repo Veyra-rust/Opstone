@@ -17,14 +17,37 @@ fn expanded(v: u32) -> Option<u32> {
         _ => byte * 0x01010101,
     })
 }
-pub(super) fn decode(mut c: Ctx, a: u32, b: u32) -> Result<Instruction, DecodeError> {
-    if let Some(result) = simd_immediate::decode(c, (a << 16) | b) {
+pub(super) fn decode(
+    mut c: Ctx,
+    a: u32,
+    b: u32,
+    vector_slot: Option<u8>,
+) -> Result<Instruction, DecodeError> {
+    let w = (a << 16) | b;
+    // The pinned Thumb VFP decoder interprets a VPT slot as a scalar
+    // condition when a scalar VFP instruction occurs within the block.
+    let vfp_ctx = if vector_slot.is_some() && simd::thumb_scalar_vfp(c, w) {
+        Ctx {
+            cc: vector_slot,
+            ..c
+        }
+    } else {
+        c
+    };
+    if let Some(result) = simd_immediate::decode(c, w).or_else(|| vfp::status_transfer(vfp_ctx, w))
+    {
         return result.map(|i| i.resolve(false));
+    }
+    if let Some(i) = mve::status_memory(vfp_ctx, w) {
+        return Ok(i.resolve(false));
     }
     if c.mclass {
         if let Some(i) = simd::mve(c, (a << 16) | b) {
             return i.map(|i| i.resolve(false));
         }
+    }
+    if let Some(result) = mve::loops(c, (a << 16) | b) {
+        return result.map(|i| i.resolve(false));
     }
     if let Some(i) = system::decode(c, (a << 16) | b) {
         return Ok(i.resolve(false));
@@ -66,7 +89,7 @@ pub(super) fn decode(mut c: Ctx, a: u32, b: u32) -> Result<Instruction, DecodeEr
             }
             kind => {
                 let exchange = kind == 0xc000;
-                if exchange && b & 1 != 0 {
+                if exchange && (b & 1 != 0 || c.mclass) {
                     return Err(c.invalid());
                 }
                 let disp = (sign << 24)
@@ -172,6 +195,7 @@ pub(super) fn decode(mut c: Ctx, a: u32, b: u32) -> Result<Instruction, DecodeEr
                     ShiftKind::Asr => (Id::ASR, "asr"),
                     ShiftKind::Ror => (Id::ROR, "ror"),
                     ShiftKind::Rrx => (Id::RRX, "rrx"),
+                    ShiftKind::Uxtw => return Err(c.invalid()),
                 };
                 let mut args = vec![reg(rd, WR), rhs];
                 if let ShiftAmount::Immediate(n) = sh.amount {
@@ -181,7 +205,11 @@ pub(super) fn decode(mut c: Ctx, a: u32, b: u32) -> Result<Instruction, DecodeEr
                         wide = false;
                     }
                 }
-                c.instruction(id, name, args)
+                let mut i = c.instruction(id, name, args);
+                if id == Id::RRX {
+                    i.read(R::CPSR);
+                }
+                i
             } else {
                 c.instruction(
                     if code == 2 { Id::MOV } else { Id::MVN },
@@ -389,7 +417,7 @@ pub(super) fn decode(mut c: Ctx, a: u32, b: u32) -> Result<Instruction, DecodeEr
             ops.push(reg(ra, RD));
         }
         c.instruction(id, name, ops)
-    } else if let Some(i) = vfp::decode(c, (a << 16) | b)
+    } else if let Some(i) = vfp::decode(vfp_ctx, w)
         .or_else(|| simd::decode(c, (a << 16) | b))
         .or_else(|| coprocessor::decode(c, (a << 16) | b))
     {

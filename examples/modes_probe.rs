@@ -64,6 +64,7 @@ fn arm_shift(shift: Option<arm::Shift>) -> String {
         arm::ShiftKind::Asr => "asr",
         arm::ShiftKind::Ror => "ror",
         arm::ShiftKind::Rrx => "rrx",
+        arm::ShiftKind::Uxtw => "uxtw",
     };
     let amount = match s.amount {
         arm::ShiftAmount::Immediate(n) => n.to_string(),
@@ -160,7 +161,7 @@ fn arm_record(i: arm::Instruction) -> String {
         ));
     }
     format!(
-        r#"{{"id":{},"size":{},"text":{},"operands":[{}],"read":{},"write":{},"flow":"{}","target":{},"flags":{},"condition":{},"writeback":{},"cps_flags":{},"barrier":{}}}"#,
+        r#"{{"id":{},"size":{},"text":{},"operands":[{}],"read":{},"write":{},"flow":"{}","target":{},"flags":{},"condition":{},"writeback":{},"cps_flags":{},"barrier":{},"vector_predicate":{},"predicate_mask":{}}}"#,
         i.id.0,
         i.size,
         quote(&i.to_string()),
@@ -173,7 +174,9 @@ fn arm_record(i: arm::Instruction) -> String {
         optional(i.condition),
         i.writeback,
         optional(i.cps_flags),
-        optional(i.barrier.map(|b| b.option))
+        optional(i.barrier.map(|b| b.option)),
+        optional(i.vector_predicate.map(|v| v as u8)),
+        optional(i.predicate_mask)
     )
 }
 

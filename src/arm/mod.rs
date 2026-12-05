@@ -3,6 +3,7 @@ mod a32;
 mod coprocessor;
 mod ids;
 mod media;
+mod mve;
 mod security;
 mod simd;
 mod simd_immediate;
@@ -35,6 +36,7 @@ pub enum ShiftKind {
     Asr,
     Ror,
     Rrx,
+    Uxtw,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ShiftAmount {
@@ -97,6 +99,12 @@ pub struct Barrier {
     pub option: u8,
     pub name: Option<&'static str>,
 }
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VectorPredicate {
+    Then = 1,
+    Else = 2,
+}
 #[derive(Debug, Clone)]
 pub struct Instruction {
     pub address: u64,
@@ -104,6 +112,13 @@ pub struct Instruction {
     pub id: Id,
     pub mode: Mode,
     pub condition: Option<u8>,
+    /// Vector condition of this instruction inside a VPT/VPST block.
+    pub vector_predicate: Option<VectorPredicate>,
+    /// IT/VPT predicate-mask encoding from the public reference record.
+    pub predicate_mask: Option<u8>,
+    vector_predicable: bool,
+    vpt_schedule: u8,
+    preserve_thumb_predicates: bool,
     pub operands: Vec<Operand>,
     pub registers_read: Vec<Register>,
     pub registers_written: Vec<Register>,
@@ -112,13 +127,18 @@ pub struct Instruction {
     pub target_mode: Option<Mode>,
     pub updates_flags: bool,
     pub writeback: bool,
+    /// The A32 LDM/STM S bit, printed as a register-list caret. With PC
+    /// in a load list, it requests restoring the CPSR from the SPSR.
+    pub user_mode_registers: bool,
     /// Interrupt mask for a CPS instruction, in A/I/F bit order.
     pub cps_flags: Option<u8>,
     pub barrier: Option<Barrier>,
+    /// Status-register destination printed implicitly by an extended VMSR.
+    pub implicit_status_destination: Option<Register>,
     mnemonic: String,
     base_bang: bool,
     decimal_immediates: bool,
-    unsigned_immediates: bool,
+    unsigned_immediate_mask: Option<u64>,
     zero_displacement: bool,
 }
 impl InstructionSize for Instruction {
@@ -150,11 +170,27 @@ impl Instruction {
         if self.id == Id::TSB {
             return out.write_str("csync");
         }
+        if self.id == Id::VPT {
+            out.write_str(if self.condition == Some(2) {
+                "cs"
+            } else {
+                CC[usize::from(self.condition.unwrap_or(14))]
+            })?;
+            out.write_str(", ")?;
+        }
         if self.id == Id::IT {
             return out.write_str(CC[usize::from(self.condition.unwrap_or(14))]);
         }
         if let Some(mask) = self.cps_flags {
             out.write_str(["none", "f", "i", "if", "a", "af", "ai", "aif"][usize::from(mask)])?;
+        }
+        if let Some(r) = self.implicit_status_destination {
+            write!(out, "{}, ", reg_name(r))?;
+        }
+        if self.mode == Mode::Arm
+            && matches!(self.id, Id::SRSDA | Id::SRSDB | Id::SRSIA | Id::SRSIB)
+        {
+            out.write_str(if self.base_bang { "sp!, " } else { "sp, " })?;
         }
         for (i, op) in self.operands.iter().enumerate() {
             if i != 0 || self.cps_flags.is_some() {
@@ -174,9 +210,9 @@ impl Instruction {
                 OperandValue::Immediate(n) => {
                     if self.target.is_some() && i + 1 == self.operands.len() {
                         number(out, n as u64)?;
-                    } else if self.unsigned_immediates {
+                    } else if let Some(mask) = self.unsigned_immediate_mask {
                         out.write_char('#')?;
-                        number(out, n as u64)?;
+                        number(out, n as u64 & mask)?;
                     } else if self.decimal_immediates && i + 2 >= self.operands.len() {
                         write!(out, "#{n}")?;
                     } else {
@@ -221,6 +257,21 @@ impl Instruction {
                         }
                     }
                     out.write_char('}')?;
+                    if self.user_mode_registers {
+                        out.write_str(" ^")?;
+                    }
+                }
+                OperandValue::Memory(mem)
+                    if matches!(self.id, Id::RFEDA | Id::RFEIA | Id::RFEDB | Id::RFEIB) =>
+                {
+                    if matches!(mem.base, R::CPSR | R::APSR | R::FPCXTNS | R::APSR_NZCV) {
+                        write!(out, "#{}", mem.base.0)?;
+                    } else {
+                        out.write_str(reg_name(mem.base))?;
+                    }
+                    if self.writeback {
+                        out.write_char('!')?;
+                    }
                 }
                 OperandValue::Memory(mem) => {
                     write!(out, "[{}", reg_name(mem.base))?;
@@ -301,7 +352,11 @@ impl Instruction {
                 }
                 OperandValue::Condition(c) => out.write_str(CC[c as usize])?,
             }
-            if let Some(shift) = op.shift {
+            // MOV's named A32 shift aliases expose the count as a separate operand.
+            if let Some(shift) = op
+                .shift
+                .filter(|_| self.id != Id::MOV || self.mode != Mode::Arm)
+            {
                 write!(out, ", {shift}")?;
             }
         }
@@ -314,6 +369,11 @@ impl Instruction {
             id,
             mode: ctx.mode,
             condition: ctx.cc,
+            vector_predicate: None,
+            predicate_mask: None,
+            vector_predicable: false,
+            vpt_schedule: 0,
+            preserve_thumb_predicates: false,
             operands,
             registers_read: vec![],
             registers_written: vec![],
@@ -322,15 +382,20 @@ impl Instruction {
             target_mode: None,
             updates_flags: false,
             writeback: false,
+            user_mode_registers: false,
             cps_flags: None,
             barrier: None,
+            implicit_status_destination: None,
             mnemonic: name.into(),
             base_bang: false,
             decimal_immediates: false,
-            unsigned_immediates: false,
+            unsigned_immediate_mask: None,
             zero_displacement: false,
         };
-        if ctx.cc.is_some_and(|cc| cc < 14) {
+        if ctx
+            .cc
+            .is_some_and(|cc| cc < 14 && !(cc == 2 && id == Id::VPT))
+        {
             s.read(R::CPSR);
         }
         s
@@ -361,7 +426,7 @@ impl Instruction {
         if self.id == Id::SVC {
             self.read(R::SP);
         }
-        if self.id != Id::IT {
+        if !matches!(self.id, Id::IT | Id::VPT) {
             if let Some(c) = self.condition.filter(|c| *c != 14) {
                 let pos = self.mnemonic.find('.').unwrap_or(self.mnemonic.len());
                 self.mnemonic.insert_str(pos, CC[c as usize]);
@@ -411,13 +476,6 @@ impl Instruction {
                 }
                 _ => {}
             }
-            if let Some(Shift {
-                amount: ShiftAmount::Register(r),
-                ..
-            }) = op.shift
-            {
-                self.read(r);
-            }
         }
         if self.flow == Flow::Next && self.registers_written.contains(&R::PC) {
             self.flow = if self.condition.is_some() {
@@ -452,6 +510,7 @@ impl fmt::Display for Shift {
             Asr => "asr",
             Ror => "ror",
             Rrx => "rrx",
+            Uxtw => "uxtw",
         };
         f.write_str(s)?;
         if self.kind != Rrx {
@@ -701,7 +760,9 @@ impl Arm {
                 if wide && bytes.len() < 4 {
                     return Err(short(4));
                 }
-                let it = state.thumb_it;
+                let contiguous = state.thumb_next.is_none_or(|next| next == address);
+                let it = if contiguous { state.thumb_it } else { 0 };
+                let mut vpt = if contiguous { state.thumb_vpt } else { 0 };
                 let ctx = Ctx {
                     address,
                     size: if wide { 4 } else { 2 },
@@ -710,16 +771,69 @@ impl Arm {
                     v8: self.v8,
                     cc: (it != 0).then_some(it >> 4),
                 };
-                let i = if wide {
-                    thumb2::decode(ctx, h, u32::from(self.half(bytes, 2)))
+                let mut i = if wide {
+                    let second = u32::from(self.half(bytes, 2));
+                    let w = (h << 16) | second;
+                    let vector_slot = (it == 0 && vpt != 0).then_some((vpt & 3) as u8);
+                    match thumb2::decode(ctx, h, second, vector_slot) {
+                        Err(DecodeError::Unsupported { .. })
+                            if ctx.mclass && !simd::thumb_allocated(ctx, w) =>
+                        {
+                            Err(ctx.invalid())
+                        }
+                        result => result,
+                    }
                 } else {
                     thumb::decode(ctx, h)
                 }?;
                 state.thumb_it = if i.id == Id::IT {
                     it_encoding(h)
+                } else if i.preserve_thumb_predicates {
+                    it
                 } else {
                     advance(it)
                 };
+                // Opcodes with an encoded scalar condition return before the
+                // upstream Thumb predicate pass when outside an IT block.
+                let encoded_predicate = matches!(
+                    i.id,
+                    Id::CBZ
+                        | Id::CBNZ
+                        | Id::CPS
+                        | Id::CSEL
+                        | Id::CSINC
+                        | Id::CSINV
+                        | Id::CSNEG
+                        | Id::SETEND
+                        | Id::MOVS
+                ) || (i.id == Id::B && i.condition.is_some());
+                if it == 0 && vpt != 0 && !encoded_predicate && !i.preserve_thumb_predicates {
+                    if i.vector_predicable {
+                        let then = vpt & 3 == 1;
+                        i.vector_predicate = Some(if then {
+                            VectorPredicate::Then
+                        } else {
+                            VectorPredicate::Else
+                        });
+                        let pos = i.mnemonic.find('.').unwrap_or(i.mnemonic.len());
+                        i.mnemonic.insert(pos, if then { 't' } else { 'e' });
+                    }
+                    vpt >>= 2;
+                }
+                if i.vpt_schedule != 0 {
+                    // Nested VPT is architecturally unpredictable. The reference
+                    // pushes new predicates into its existing eight-slot stack.
+                    let slots = (8 - i.vpt_schedule.leading_zeros()).div_ceil(2);
+                    for n in (0..slots).rev() {
+                        if vpt >> 14 != 0 {
+                            vpt = 0;
+                        }
+                        vpt = (vpt << 2) | u16::from((i.vpt_schedule >> (2 * n)) & 3);
+                    }
+                }
+                state.thumb_vpt = vpt;
+                state.thumb_next = (state.thumb_it != 0 || vpt != 0)
+                    .then_some(address.wrapping_add(u64::from(i.size)));
                 Ok(i)
             }
         }
@@ -776,7 +890,7 @@ fn block(
     wb: bool,
 ) -> Result<Instruction, DecodeError> {
     let stack = matches!(name, "push" | "pop");
-    if mask == 0 || base == 15 {
+    if mask == 0 || (base == 15 && c.mode != Mode::Arm) {
         return Err(c.invalid());
     }
     let mut ops = vec![];

@@ -161,6 +161,8 @@ def arm_shift(cs, insn, shift):
         getattr(cs.arm_const, "ARM_SFT_" + s.upper()): s
         for s in ("lsl", "lsr", "asr", "ror", "rrx")
     }
+    if shift.type == cs.arm_const.ARM_SFT_UXTW:
+        return ["uxtw",shift.value]
     if shift.type in names:
         return [names[shift.type], shift.value]
     if shift.type in {k + 7 for k in names}:
@@ -290,13 +292,22 @@ def oracle_record(cs, insn, mode_name):
         flow=flow,
         target=target,
     )
+    if not x86 and m in ("le", "letp", "wls", "wlstp"):
+        r.update(flow="conditional", target=ops[-1]["value"])
     if x86:
         r.update(sae=insn.avx_sae, rounding=insn.avx_rm or None)
     else:
         flags = insn.cps_flag
         cps = 0 if flags == cs.arm_const.ARM_CPSFLAG_NONE else flags or None
         barrier = insn.mem_barrier if insn.mnemonic in ("dmb", "dsb", "isb") else None
-        r.update(condition=cc, writeback=insn.writeback, cps_flags=cps, barrier=barrier)
+        r.update(
+            condition=cc,
+            writeback=insn.writeback,
+            cps_flags=cps,
+            barrier=barrier,
+            vector_predicate=insn.vcc if insn.vcc in (1, 2) else None,
+            predicate_mask=insn.pred_mask or None,
+        )
     r["_groups"] = [insn.group_name(g) for g in insn.groups if g >= 128]
     return r
 

@@ -45,11 +45,14 @@ pub enum Flow {
     Stop,
 }
 
-/// State carried between consecutive instructions, including Thumb IT predicates.
-/// Start with a fresh state at an independent entry point.
+/// State carried between consecutive instructions, including Thumb IT/VPT predicates.
+/// Thumb drops pending predicates after an address discontinuity. A fresh state
+/// also starts an independent stream at an otherwise contiguous address.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StreamState {
     pub(crate) thumb_it: u8,
+    pub(crate) thumb_vpt: u16,
+    pub(crate) thumb_next: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

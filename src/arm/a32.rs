@@ -18,7 +18,7 @@ const ALU: [(Id, &str); 16] = [
     (Id::MVN, "mvn"),
 ];
 pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
-    if let Some(result) = simd_immediate::decode(c, w) {
+    if let Some(result) = simd_immediate::decode(c, w).or_else(|| vfp::status_transfer(c, w)) {
         return result.map(|i| i.resolve(false));
     }
     if let Some(i) = system::decode(c, w) {
@@ -213,9 +213,7 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
         }
         i
     } else if group == 4 {
-        if w & (1 << 22) != 0 {
-            return Err(c.unsupported("A32 user-register transfer"));
-        }
+        let user_mode = w & (1 << 22) != 0;
         let mode = (w >> 23) & 3;
         let wb = w & (1 << 21) != 0;
         let mask = w as u16;
@@ -229,11 +227,12 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
             (false, 3) => (Id::STMIB, "stmib"),
             _ => (Id::LDMIB, "ldmib"),
         };
-        let stack = rn == 13
+        let stack = !user_mode
+            && rn == 13
             && wb
             && mask.count_ones() > 1
             && ((mode == 1 && load) || (mode == 2 && !load));
-        block(
+        let mut i = block(
             c,
             id,
             if stack {
@@ -249,7 +248,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
             mask,
             load,
             wb,
-        )?
+        )?;
+        i.user_mode_registers = user_mode;
+        i
     } else if group == 2 || (group == 3 && w & 16 == 0) {
         let pre = w & (1 << 24) != 0;
         let up = w & (1 << 23) != 0;
@@ -304,8 +305,6 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
             reg(rm, RD)
         } else if explicit {
             imm(w & 255)
-        } else if code == 13 && rd == 15 {
-            imm(value)
         } else {
             imm(value as i32)
         };
@@ -333,13 +332,16 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
             args.push(reg(rn, RD));
         }
         if let Some(sh) = arg.shift.filter(|_| code == 13) {
-            arg.shift = None;
+            if sh.kind == ShiftKind::Rrx {
+                arg.shift = None;
+            }
             name = match sh.kind {
                 ShiftKind::Lsl => "lsl",
                 ShiftKind::Lsr => "lsr",
                 ShiftKind::Asr => "asr",
                 ShiftKind::Ror => "ror",
                 ShiftKind::Rrx => "rrx",
+                ShiftKind::Uxtw => return Err(c.invalid()),
             };
             args.push(arg);
             if sh.kind != ShiftKind::Rrx {
@@ -355,14 +357,17 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
             args.push(imm(rot));
         }
         let mut i = c.instruction(id, name, args);
-        i.decimal_immediates = explicit;
+        i.decimal_immediates = explicit || (group == 0 && code == 13 && i.operands.len() == 3);
+        if group == 1 && code == 13 && rd == 15 && !explicit {
+            i.unsigned_immediate_mask = Some(u64::from(u32::MAX));
+        }
         if load {
             i.flags(!test);
         }
         if matches!(code, 5..=7) {
             i.read(R::CPSR);
         }
-        if code == 13 && rd == 15 && rm == 14 && group == 0 && w & 0xff0 == 0 {
+        if code == 13 && rd == 15 && rm == 14 && group == 0 && matches!(w & 0xff0, 0 | 0x60) {
             i.flow = if c.cc.is_some() {
                 Flow::Conditional
             } else {

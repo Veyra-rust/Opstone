@@ -65,6 +65,7 @@ fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
     }
     let mut i = c.instruction(spec.id, spec.mnemonic, ops);
     i.writeback = spec.writeback;
+    i.vector_predicable = mve::predicable(opcode);
     for &r in spec.read {
         i.read(r);
     }
@@ -77,44 +78,59 @@ fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
 const VFP: &[u8] = include_bytes!("simd/VFP32.bin");
 const VFP_V8: &[u8] = include_bytes!("simd/VFPV832.bin");
 
-fn feature(c: Ctx, index: u32) -> bool {
+pub(super) fn feature(c: Ctx, index: u32) -> bool {
     let mode = usize::from(c.mode == Mode::Thumb)
         | (usize::from(c.mclass) << 1)
         | (usize::from(c.v8) << 2);
     FEATURES[index as usize] & (1 << mode) != 0
 }
 
+fn allocated_vfp(c: Ctx, t: &[u8], w: u32) -> bool {
+    crate::tablegen::traverse(
+        t,
+        w,
+        |p| feature(c, p),
+        |_, r, _| tables::valid_simd_operands(r, w).then_some(()),
+    )
+    .is_some()
+}
+
+pub(super) fn thumb_scalar_vfp(c: Ctx, w: u32) -> bool {
+    w >> 28 == 14 && allocated_vfp(c, VFP, w)
+}
+
 /// Float encodings share coprocessor opcode space. Reserve the corresponding
-/// table entries even when their operand decoder is still missing.
+/// entries even when their operand decoder is still missing.
 pub(super) fn vfp_encoding(c: Ctx, w: u32) -> bool {
-    let matches = |t| {
-        crate::tablegen::traverse(
-            t,
-            w,
-            |p| feature(c, p),
-            |_, recipe, _| tables::valid_vfp_qregs(recipe, w).then_some(()),
-        )
-        .is_some()
-    };
-    (w >> 28 != 15 && (c.mode == Mode::Arm || w >> 28 == 14) && matches(VFP)) || matches(VFP_V8)
+    (w >> 28 != 15 && (c.mode == Mode::Arm || w >> 28 == 14) && allocated_vfp(c, VFP, w))
+        || allocated_vfp(c, VFP_V8, w)
 }
 
 pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
     let thumb = c.mode == Mode::Thumb;
-    let walk = |t: &[u8], word| {
+    let walk = |t: &[u8], word, skip_predicates: bool| {
+        let ctx = if thumb && skip_predicates {
+            Ctx { cc: None, ..c }
+        } else {
+            c
+        };
         crate::tablegen::traverse(
             t,
             word,
             |p| feature(c, p),
-            |op, recipe, _| record(c, word, op, recipe),
+            |op, recipe, _| record(ctx, word, op, recipe),
         )
+        .map(|mut i| {
+            i.preserve_thumb_predicates = thumb && skip_predicates;
+            i
+        })
     };
-    if let Some(i) = walk(VFP_V8, w) {
+    if let Some(i) = walk(VFP_V8, w, true) {
         return Some(i);
     }
     if thumb {
         if w >> 28 == 14 {
-            if let Some(i) = walk(DUP, w) {
+            if let Some(i) = walk(DUP, w, false) {
                 return Some(i);
             }
         }
@@ -122,19 +138,20 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
             return None;
         }
         let neon = (w & 0xf0ff_ffff) | ((w & 0x1000_0000) >> 4) | 0x1200_0000;
-        walk(DATA, neon)
-            .or_else(|| walk(CRYPTO, neon))
-            .or_else(|| walk(V8, w & 0xf3ff_ffff))
+        walk(DATA, neon, false)
+            .or_else(|| walk(CRYPTO, neon, true))
+            .or_else(|| walk(V8, w & 0xf3ff_ffff, true))
     } else {
-        walk(DATA, w)
-            .or_else(|| walk(DUP, w))
-            .or_else(|| walk(V8, w))
-            .or_else(|| walk(CRYPTO, w))
+        walk(DATA, w, false)
+            .or_else(|| walk(DUP, w, false))
+            .or_else(|| walk(V8, w, true))
+            .or_else(|| walk(CRYPTO, w, true))
     }
 }
 
 /// MVE has priority over overlapping Thumb-2 and Advanced SIMD encodings.
 pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
+    let c = Ctx { cc: None, ..c };
     crate::tablegen::traverse(
         include_bytes!("simd/MVE32.bin"),
         w,
@@ -143,9 +160,72 @@ pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
             if !tables::valid_mve_regs(recipe, w) {
                 return None;
             }
+            if let Some(extra) = mve::extra(c, w, op) {
+                return Some(extra);
+            }
             Some(
                 record(c, w, op, recipe).ok_or_else(|| c.unsupported("M-profile Vector Extension")),
             )
         },
     )
+}
+
+// DecodeVCVTD/Q overlap modified-immediate VMOV when imm6 is below 8.
+fn conversion_operands(w: u32, q: bool) -> bool {
+    let imm = (w >> 16) & 63;
+    if imm < 8 {
+        (w & 0xf20 != 0xf20) && (!q || w & (1 << 12) == 0)
+    } else {
+        imm >= 32 && (!q || w & 0x1001 == 0)
+    }
+}
+
+/// Distinguish unallocated wide Thumb words from selected opcodes whose Rust
+/// operand lowering is still missing. Generic coprocessors have already been
+/// tried by the caller. The pinned feature set disables custom coprocessors.
+pub(super) fn thumb_allocated(c: Ctx, w: u32) -> bool {
+    let walk = |table: &[u8], word| {
+        crate::tablegen::traverse(table, word, |p| feature(c, p), |_, _, _| Some(())).is_some()
+    };
+    if walk(include_bytes!("simd/Thumb32.bin"), w)
+        || walk(include_bytes!("simd/Thumb232.bin"), w)
+        || vfp_encoding(c, w)
+    {
+        return true;
+    }
+    if crate::tablegen::traverse(
+        include_bytes!("simd/MVE32.bin"),
+        w,
+        |p| feature(c, p),
+        |_, r, _| tables::valid_mve_regs(r, w).then_some(()),
+    )
+    .is_some()
+    {
+        return true;
+    }
+    let simd_word = |t: &[u8], word: u32| {
+        crate::tablegen::traverse(
+            t,
+            word,
+            |p| feature(c, p),
+            |_, r, _| tables::valid_simd_operands(r, word).then_some(()),
+        )
+        .is_some()
+    };
+    if w >> 28 == 14 && simd_word(DUP, w) {
+        return true;
+    }
+    if w >> 24 == 0xf9
+        && walk(
+            include_bytes!("simd/NEONLoadStore32.bin"),
+            (w & 0xf0ff_ffff) | 0x0400_0000,
+        )
+    {
+        return true;
+    }
+    if (w >> 24) & 15 != 15 {
+        return false;
+    }
+    let n = (w & 0xf0ff_ffff) | ((w & 0x1000_0000) >> 4) | 0x1200_0000;
+    simd_word(DATA, n) || simd_word(CRYPTO, n) || simd_word(V8, w & 0xf3ff_ffff)
 }
