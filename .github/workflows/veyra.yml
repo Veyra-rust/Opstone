@@ -7,13 +7,17 @@ permissions:
 
 jobs:
   compiler-and-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [local, pinned]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           repository: Veyra-rust/Veyra
-          ref: 8ae61009c88d12d9f318e5f8310e10ce94d1613e
+          ref: 38a82e069d0944972fc50a6dfb44048b99b2a413
           path: target/upstream-veyra
       - name: Install compiler matrix tools
         run: |
@@ -24,7 +28,7 @@ jobs:
       - name: Test Rust core offline
         run: cargo test --offline --locked
       - name: Run all six native modes through Veyra
-        run: python3 tools/modes/check_veyra.py --veyra target/upstream-veyra --output target/veyra-check
+        run: python3 tools/modes/check_veyra.py --veyra target/upstream-veyra --engine ${{ matrix.engine }} --output target/veyra-check
       - name: Run the packaged executable on a clean Linux installation
         run: |
           docker run --rm -v "$PWD/target/veyra-check:/release:ro" ubuntu:24.04 sh -ec '
@@ -38,7 +42,7 @@ jobs:
           '
       - uses: actions/upload-artifact@v4
         with:
-          name: veyra-native-package
+          name: veyra-native-package-${{ matrix.engine }}
           path: |
             target/veyra-check/*.tar.gz
             target/veyra-check/*.sha256

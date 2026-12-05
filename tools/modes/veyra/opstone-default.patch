@@ -13,7 +13,7 @@ index 57110241c6cac35b9ad012fe13c3b04241fc222b..36afc74c0639e09f50cff2d55062815f
        - run: cargo clippy --locked --all-targets -- -D warnings
        - run: cargo test --locked
 diff --git a/Cargo.lock b/Cargo.lock
-index 64baeaf8e91067845bf09477983ebf8cdba88665..c1d3fa9ce459d00e2460529ece7bbe8a04be9f17 100644
+index 64baeaf8e91067845bf09477983ebf8cdba88665..7926ab37cf0a011570ef5453aebc67eea085ac52 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -448,7 +448,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
@@ -21,12 +21,12 @@ index 64baeaf8e91067845bf09477983ebf8cdba88665..c1d3fa9ce459d00e2460529ece7bbe8a
  name = "opstone"
  version = "0.1.0"
 -source = "git+https://github.com/speedyfriend433/Opstone.git?rev=06ea3a14d01f4258398bde6412cc8be6e5085265#06ea3a14d01f4258398bde6412cc8be6e5085265"
-+source = "git+https://github.com/Veyra-rust/Opstone.git?rev=70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1#70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1"
++source = "git+https://github.com/Veyra-rust/Opstone.git?rev=6355cc3a6d04994c77e37b24037eadda077ebd25#6355cc3a6d04994c77e37b24037eadda077ebd25"
 
  [[package]]
  name = "pdb2"
 diff --git a/Cargo.toml b/Cargo.toml
-index 962596382be612e5e030d20066bdbd7931f4497a..1eb0e1db0c1cc975f4b3b99e61fbab98b238c857 100644
+index 962596382be612e5e030d20066bdbd7931f4497a..c6deaab5c46df1c482f3753638c7d1acc0a62e0b 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -12,7 +12,7 @@ name = "vra"
@@ -43,7 +43,7 @@ index 962596382be612e5e030d20066bdbd7931f4497a..1eb0e1db0c1cc975f4b3b99e61fbab98
  ruzstd = "0.9"
  addr2line = { version = "0.27", default-features = false }
 -opstone = { git = "https://github.com/speedyfriend433/Opstone.git", rev = "06ea3a14d01f4258398bde6412cc8be6e5085265", version = "0.1.0" }
-+opstone = { git = "https://github.com/Veyra-rust/Opstone.git", rev = "70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1", version = "0.1.0" }
++opstone = { git = "https://github.com/Veyra-rust/Opstone.git", rev = "6355cc3a6d04994c77e37b24037eadda077ebd25", version = "0.1.0" }
 
  [profile.release]
  lto = "thin"
@@ -60,7 +60,7 @@ index 962596382be612e5e030d20066bdbd7931f4497a..1eb0e1db0c1cc975f4b3b99e61fbab98
 
  [build-dependencies]
 diff --git a/PROGRESS.md b/PROGRESS.md
-index e104b490906b855256f8aad1488aa4faae48de84..b899a6e1d4d4b7757e672411206d56162aa188f2 100644
+index e55033934649a65b4b34acfbd8f03fc66afe2696..8efd775fe635e088222ddebd3578f499054f59f6 100644
 --- a/PROGRESS.md
 +++ b/PROGRESS.md
 @@ -18,7 +18,7 @@ Veyra can take a compiled function from a file on disk to assembly, a control-fl
@@ -415,10 +415,10 @@ index 0000000000000000000000000000000000000000..7adf099f7478c2e3de74e7b751484794
 +    }
 +}
 diff --git a/src/ir.rs b/src/ir.rs
-index a3421097b54113b04ebad7da5ccab432254336f2..df2cb409cdee4938edeb2d948285301d9fbb5786 100644
+index 5dddca5329c5f6e2c432f0ad1f598464ee4ad272..7b3bf141f5f1e2eaa1e79d8ffde736a6b6f11167 100644
 --- a/src/ir.rs
 +++ b/src/ir.rs
-@@ -515,11 +515,11 @@ fn stack_instruction(i: &Instruction, c: &Context) -> Option<Vec<Node>> {
+@@ -524,11 +524,11 @@ fn stack_instruction(i: &Instruction, c: &Context) -> Option<Vec<Node>> {
      }
      if matches!(c.arch, "arm32" | "thumb")
          && !i.modified
@@ -433,10 +433,10 @@ index a3421097b54113b04ebad7da5ccab432254336f2..df2cb409cdee4938edeb2d948285301d
              let Arg::Reg { name } = &op.arg else {
                  return None;
 diff --git a/tests/matrix.py b/tests/matrix.py
-index 8b9b02ba960ca904fd6594c6300dd286e8f53132..7768956ec8d80c4147e4fac83a37abf613a3b845 100644
+index e5e2967b8fbf09d46dff35f3e63016398a9293c5..e94e46378356ce993da35a61a3fec14d6288d16a 100644
 --- a/tests/matrix.py
 +++ b/tests/matrix.py
-@@ -102,6 +102,73 @@ def verify_leaf(vra, path, arch, fmt, opt):
+@@ -105,6 +105,73 @@ def verify_leaf(vra, path, arch, fmt, opt):
          assert result == (x + 3) & 0xffffffff, (arch, fmt, opt, x, result)
 
 
@@ -510,7 +510,7 @@ index 8b9b02ba960ca904fd6594c6300dd286e8f53132..7768956ec8d80c4147e4fac83a37abf6
  def verify_stripped_dispatch(vra, cc, linker, root):
      obj, named, stripped = (root / name for name in ("dispatch.o", "named", "stripped"))
      for mode in ("-fPIC", "-fno-pic"):
-@@ -217,9 +284,10 @@ def main():
+@@ -224,9 +291,10 @@ def main():
          a64_memory.verify(vra, args.cc, root)
          vector_matrix.verify(vra, args.cc, root)
          # Inspect a licensed third-party object from the decoder installed for this build.
@@ -524,7 +524,7 @@ index 8b9b02ba960ca904fd6594c6300dd286e8f53132..7768956ec8d80c4147e4fac83a37abf6
              members = run("ar", "t", archive).decode().splitlines()
              member = next(m for m in members if Path(m).name in ("cs.o", "cs.c.o"))
              obj = root / "capstone.o"
-@@ -236,10 +304,15 @@ def main():
+@@ -243,10 +311,15 @@ def main():
                  header = inspect(vra, "info", path)["header"]
                  assert (header["format"], header["arch"]) == (fmt, arch), header
                  verify_leaf(vra, path, arch, fmt, opt)

@@ -45,7 +45,7 @@ Two seeded runs also matched acceptance and text on 40,960 instruction windows. 
 
 ## Veyra integration
 
-**Veyra-ready for the tested six-mode pipeline.** The integration patch makes Opstone the default for ARM64, ARM64e, x86, x86-64, ARM32 and Thumb on Veyra `8ae6100`. The patch pins Opstone `70b8ba0`. All 42 Veyra Rust tests, the linked compiler matrix, Mach-O, ARM/Thumb interworking and the macOS CoreVideo case passed. CI exercised all six modes and the fixture plugin from the packaged executable in a fresh Ubuntu container with Capstone absent. The integration is available as a patch to Veyra. [Patch and reproduction commands](docs/veyra.md) · [Passing CI run at Opstone 70b8ba0](https://github.com/Veyra-rust/Opstone/actions/runs/47476253672)
+**Veyra-ready for the tested six-mode pipeline.** The integration patch makes Opstone the default for ARM64, ARM64e, x86, x86-64, ARM32 and Thumb. It now targets Veyra `38a82e0` and pins Opstone `6355cc3`. The original regression was verified on Veyra `8ae6100` with Opstone `70b8ba0`. All 42 Veyra Rust tests, the linked compiler matrix, Mach-O, ARM/Thumb interworking and the macOS CoreVideo case passed. CI exercised all six modes and the fixture plugin from the packaged executable in a fresh Ubuntu container with Capstone absent. The integration is available as a patch to Veyra. [Patch and reproduction commands](docs/veyra.md) · [Passing CI run at Opstone 70b8ba0](https://github.com/Veyra-rust/Opstone/actions/runs/47476253672)
 
 ## Proposed milestones
 

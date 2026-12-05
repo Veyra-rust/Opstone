@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = "8ae61009c88d12d9f318e5f8310e10ce94d1613e"
+REVISION = "38a82e069d0944972fc50a6dfb44048b99b2a413"
 PATCH = Path(__file__).parent / "veyra/opstone-default.patch"
 
 

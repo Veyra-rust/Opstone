@@ -1,6 +1,6 @@
 # Veyra native integration
 
-The production patch applies to Veyra `8ae61009c88d12d9f318e5f8310e10ce94d1613e`. It pins public Opstone `70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
+The production patch applies to Veyra `38a82e069d0944972fc50a6dfb44048b99b2a413`. It pins public Opstone `6355cc3a6d04994c77e37b24037eadda077ebd25` and makes Opstone the default decoder for all six modes. The optional `legacy-capstone` feature selects the older bridge for ARM32, Thumb, x86 and x86-64. The patch includes the Cargo lockfile, installation documentation, package tests and compiler-matrix regressions. [Reviewable Veyra patch](../tools/modes/veyra/opstone-default.patch)
 
 ## Consumer compatibility
 
@@ -16,7 +16,7 @@ The compiler tests evaluate unoptimized IR with distinct stack, saved-register a
 
 ## Verification
 
-The macOS arm64 run passed 42 Rust tests, the full linked compiler matrix, ARM/Thumb interworking, the Mach-O suite and the local CoreVideo symbol/IR regression. The package smoke test unpacked the release archive, exercised all six modes and loaded the fixture plugin. Its executable linked system libraries including SQLite. The library listing and symbol table contained no Capstone library or decoder entry point. The development host had Capstone 5 installed for reference checks.
+At the original Veyra regression revision `8ae61009c88d12d9f318e5f8310e10ce94d1613e`, the macOS arm64 run passed 42 Rust tests, the full linked compiler matrix, ARM/Thumb interworking, the Mach-O suite and the local CoreVideo symbol/IR regression. The package smoke test unpacked the release archive, exercised all six modes and loaded the fixture plugin. Its executable linked system libraries including SQLite. The library listing and symbol table contained no Capstone library or decoder entry point. The development host had Capstone 5 installed for reference checks.
 
 Run the following from Opstone. The driver checks and applies the production patch in an isolated checkout and retains the package and dependency listing. The local mode substitutes the current Opstone checkout. The linked matrix needs Clang, LLVM linkers and debug tools, and the usual Veyra build prerequisites. With a populated Cargo cache, add `--offline`.
 
@@ -27,6 +27,6 @@ python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine local
 python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine pinned --corevideo /path/to/CoreVideo
 ```
 
-To reproduce the original failure, apply the patch, replace `src/decode/native_modes.rs` with the output of `git -C /path/to/Opstone show 2866841:tools/modes/veyra/native_modes.rs`, build and run `python3 tests/matrix.py --vra target/release/vra --require-linked`. The first failing check is the opaque A32 push.
+To reproduce the original failure, check out Veyra `8ae61009c88d12d9f318e5f8310e10ce94d1613e`, apply the integration patch from Opstone `6355cc3`, replace `src/decode/native_modes.rs` with the output of `git -C /path/to/Opstone show 2866841:tools/modes/veyra/native_modes.rs`, build and run `python3 tests/matrix.py --vra target/release/vra --require-linked`. The first failing check is the opaque A32 push.
 
 At Opstone `70b8ba0bc021f0ae666dcd33bca99beaac9f7bf1`, Linux CI passed the linked compiler matrix and the clean-host package check. The job built the package, checked that both the Ubuntu 24.04 container’s package list and dynamic loader cache contained no Capstone, and exercised all six modes and the fixture plugin from the archive. The job artifacts include the release archive, checksum and linked-library listing. [Successful CI job and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47476253672) · [Workflow](../.github/workflows/veyra.yml)
