@@ -27,6 +27,7 @@ jobs:
         run: cargo build --release --offline --locked --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
       - name: Check regenerated stable opcode tables
         run: |
+          python3 tools/stable/gen_xcore.py target/capstone-git --check
           python3 tools/stable/gen_riscv.py target/capstone-git --check
           python3 tools/stable/gen_bpf.py target/capstone-git --check
           python3 tools/stable/gen_wasm.py target/capstone-git --check
@@ -50,11 +51,14 @@ jobs:
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records
         run: python3 capstone-ffi/tools/check_riscv.py
+      - name: Compare XCore instructions, modes and iterator behavior
+        run: python3 capstone-ffi/tools/check_xcore.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: stable-abi-${{ matrix.os }}
           path: |
+            target/stable-abi/xcore/summary.json
             target/stable-abi/riscv/summary.json
             target/stable-abi/bpf/summary.json
             target/stable-abi/clients/*.diff

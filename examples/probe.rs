@@ -256,6 +256,7 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         "wasm" => bench(path, rounds, opstone::wasm::Wasm, |i| {
             (usize::from(i.id.0) + i.operands.len(), 0)
         }),
+        "xcore" => run!(opstone::xcore::XCore),
         "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),
         "evm" => bench(path, rounds, opstone::evm::Evm, |i| {
             (usize::from(i.id.0) + usize::from(i.push_immediate().is_some()), 0)

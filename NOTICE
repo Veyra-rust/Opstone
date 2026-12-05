@@ -27,6 +27,9 @@ The classic and extended BPF decoder and name mappings adapt Capstone
 The RISC-V tables and mappings adapt the stable backend by Rodrigo Cortes
 Porto and Shawn Chang (HardenedLinux, 2018) and LLVM under the University of
 Illinois/NCSA license.
+The XCore decode and assembly tables, operand conventions and client fixture
+derive from the same release. Its XCore backend credits Nguyen Anh Quynh
+(2013–2015) and the LLVM Project under the University of Illinois/NCSA license.
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

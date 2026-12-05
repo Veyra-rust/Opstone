@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Measure native phases and the two full-detail C iterators on the same verified functions."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
-import statistics
 import subprocess
 import sys
 
@@ -80,82 +77,25 @@ def main():
         return
     if a.rounds < 1 or a.samples < 1:
         p.error("rounds and samples must be positive")
+    results = []
     out = WORK / "wasm"
-    out.mkdir(exist_ok=True, parents=True)
-    corpus = b"".join(BODIES)
-    binary = out / "compiler.bin"
-    binary.write_bytes(corpus)
-    sizes = []
-    rate = {}
-    samples = {}
-    checksums = set()
-    for engine, lib in (
+    out.mkdir(parents=True, exist_ok=True)
+    for label, directory in (
         ("reference", WORK / "reference"),
         ("rust", WORK / "rust/release"),
     ):
-        snapshot = subprocess.check_output([sys.executable, __file__, "--records", lib])
-        (out / (engine + "-compiler.jsonl")).write_bytes(snapshot)
-        sizes.append(snapshot)
-        exe = out / ("iter-" + engine)
-        subprocess.run(
-            [
-                os.getenv("CC", "cc"),
-                "-O3",
-                "-std=c11",
-                "-I",
-                WORK / "upstream/include",
-                ROOT / "capstone-ffi/tests/iterator_bench.c",
-                lib / "libcapstone.a",
-                *([] if sys.platform == "darwin" else ["-ldl", "-lm", "-lpthread"]),
-                "-o",
-                exe,
-            ],
-            check=True,
+        snapshot = subprocess.check_output(
+            [sys.executable, __file__, "--records", directory]
         )
-        samples[engine] = [
-            json.loads(
-                subprocess.check_output([exe, "13", str(a.rounds)], input=corpus)
-            )
-            for _ in range(a.samples + 1)
-        ][1:]
-        checksums.update(x["checksum"] for x in samples[engine])
-    if sizes[0] != sizes[1] or len(checksums) != 1:
-        raise ValueError("different compiler records or checksums")
-    count = len(sizes[0].splitlines())
-    samples["native"] = [
-        json.loads(
-            subprocess.check_output(
-                [
-                    ROOT / "target/release/examples/probe",
-                    "bench",
-                    "wasm",
-                    binary,
-                    str(a.rounds),
-                ]
-            )
-        )
-        for _ in range(a.samples + 1)
-    ][1:]
-    for engine, data in samples.items():
-        assert all(x["iterations"] == count * a.rounds for x in data)
-        rate[engine] = {
-            k.removesuffix("_seconds"): statistics.median(
-                x["iterations"] / x[k] for x in data
-            )
-            for k in data[0]
-            if k.endswith("_seconds")
-        }
-    report = dict(
-        sha256=hashlib.sha256(corpus).hexdigest(),
-        bytes=len(corpus),
-        instructions=count,
-        host=platform.platform(),
-        rounds=a.rounds,
-        median=rate,
-        samples=samples,
+        (out / (label + "-compiler.jsonl")).write_bytes(snapshot)
+        results.append(snapshot)
+    if results[0] != results[1]:
+        raise ValueError("different verified compiler records")
+    from iterator_benchmark import measure
+
+    measure(
+        "wasm", 13, b"".join(BODIES), len(results[0].splitlines()), a.rounds, a.samples
     )
-    (out / "benchmark.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in report.items() if k != "samples"}, indent=2))
 
 
 BODIES = [

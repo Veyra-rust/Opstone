@@ -108,6 +108,7 @@ static BPF_CLASSIC: Names = Names::new(
 );
 pub(crate) static BPF_EXTENDED: Names =
     Names::new(bpf_names::EXT_INSN, bpf_names::EXT_REG, bpf_names::GROUP);
+static XCORE: Names = Names::new(XCORE_INSN, XCORE_REG, XCORE_GROUP);
 static EVM: Names = Names::new(EVM_INSN, EVM_REG, EVM_GROUP);
 static X86: Names = Names::new(X86_INSN, X86_REG, X86_GROUP);
 pub fn names(arch: u32) -> Option<&'static Names> {
@@ -115,6 +116,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         0 => Some(&ARM),
         1 => Some(&A64),
         3 => Some(&X86),
+        7 => Some(&XCORE),
         11 => Some(&EVM),
         12 => Some(&MOS),
         13 => Some(&WASM),
@@ -128,6 +130,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         0 => mode & !(0x8000_0000 | 16 | 32 | 64) == 0,
         1 => mode & !0x8000_0000 == 0,
         3 => mode & !14 == 0,
+        7 => mode & !0x8000_0000 == 0,
         11 | 13 => mode == 0,
         12 => mode & !0x6e == 0,
         14 => mode & !0x8000_0001 == 0,
@@ -690,6 +693,7 @@ pub fn decode(
         0 => arm_record(bytes, pc, mode, endian, stream, syntax, unsigned),
         1 => aarch64_stable::decode(bytes, pc, endian, unsigned),
         3 => x86_stable::decode(bytes, pc, mode, syntax, unsigned),
+        7 => crate::xcore::decode(bytes, pc),
         11 => crate::evm::decode(bytes, pc),
         12 => crate::mos::decode(bytes, pc, mode, syntax),
         13 => crate::wasm::decode(bytes, pc),

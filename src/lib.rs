@@ -11,6 +11,7 @@ pub mod riscv;
 mod tablegen;
 pub mod wasm;
 pub mod x86;
+pub mod xcore;
 pub use aarch64::{AArch64, Instruction};
 pub use arm::Arm;
 pub use x86::X86;
