@@ -40,7 +40,7 @@ The ARM writer allocates its hint-alias mnemonic and creates a register-access c
 | SPARC | 857,908 | 1,307,567 | 587,752 | 857,908 |
 | PowerPC | 1,515,328 | 4,592,244 | 1,904,464 | 1,515,328 |
 
-The 17-architecture corpus matched all 10,283,636 requests, including 16,437,041 allocator calls and 11,486,992 formatter calls. The separate ARM64 corpus above covers the eighteenth architecture. The initial WebAssembly sample covered complete memory operands. A subsequent run removed the input filter. All 133,120 WebAssembly requests then matched, including 183,028 allocator and 98,088 formatter calls. [Partial offsets and reproduction](wasm.md)
+The 17-architecture corpus matched all 10,286,488 requests, including 16,441,917 allocator calls and 11,488,648 formatter calls. The separate ARM64 corpus above covers the eighteenth architecture. WebAssembly contributed 133,120 matching requests, including 183,028 allocator and 98,088 formatter calls on complete and partial memory operands. [Partial offsets and reproduction](wasm.md)
 
 A separate fresh-handle ARM32 sweep matched all 598,900 stock records and allocator/formatter traces. At 60,000 seeded windows per mode it matched 2,134,828 of 2,134,900 stock records. The remaining 72 comparisons comprise 60 decode decisions and 12 instruction records across 18 distinct inputs and four option settings. Every agreeing stock record had a matching allocator and formatter trace. Both corpora include rejection behavior. The runner writes disagreements to `mismatches.jsonl`.
 
