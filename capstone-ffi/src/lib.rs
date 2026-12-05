@@ -13,6 +13,7 @@ mod mips;
 mod mos;
 mod names;
 mod riscv;
+mod tricore;
 mod sparc;
 mod tms320c64x;
 mod translate;
@@ -188,7 +189,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 5 => OK,
         1 if cfg.arch == 10 => OK,
-        1 if matches!(cfg.arch, 0 | 1 | 7 | 9 | 11 | 14 | 15)
+        1 if matches!(cfg.arch, 0 | 1 | 7 | 9 | 11 | 14 | 15 | 17)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
             || (cfg.arch == 12 && value == 5) =>
@@ -210,6 +211,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             cfg.mode |= value as u32;
             OK
         }
+        3 if cfg.arch == 17 && value & !0xfe == 0 => OK,
         3 if cfg.arch == 15 && value & !7 == 0 => OK,
         3 if value <= u32::MAX as usize && translate::valid_mode(cfg.arch, value as u32) => {
             cfg.mode = if cfg.arch == 12 && value == 0 {
@@ -309,7 +311,7 @@ fn next(
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
             0..=2 | 5 => 4,
-            7 => 2,
+            7 | 17 => 2,
             9 => 4,
             14 => 8,
             15 if cfg.mode & 4 != 0 => 2,
@@ -528,7 +530,7 @@ pub unsafe extern "C" fn cs_regs_access(
         return DETAIL;
     }
     info(h, p, |arch, d| {
-        if !matches!(arch, 0 | 1 | 3 | 10 | 14) {
+        if !matches!(arch, 0 | 1 | 3 | 10 | 14 | 17) {
             if let Some(engine) = engine(h) {
                 engine.err.store(ARCH, Ordering::Relaxed);
             }
@@ -558,6 +560,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             11 => 0,
             14 => d.bpf.op_count,
             15 => d.riscv.op_count,
+            17 => d.tricore.op_count,
             12 => d.mos65xx.op_count,
             13 => d.wasm.op_count,
             _ => d.x86.op_count,
@@ -574,6 +577,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
                 14 => d.bpf.operands.get(i).map(|o| o.type_),
                 15 => d.riscv.operands.get(i).map(|o| o.type_),
+                17 => d.tricore.operands.get(i).map(|o| o.type_),
                 13 => d.wasm.operands.get(i).map(|o| o.type_),
                 _ => d.x86.operands.get(i).map(|o| o.type_),
             };

@@ -105,6 +105,10 @@ mod sparc_names;
 static SPARC: Names = Names::new(sparc_names::INS, sparc_names::REG, sparc_names::GRP);
 #[path = "riscv_names.rs"]
 mod riscv_names;
+#[rustfmt::skip]
+#[path = "tricore_names.rs"]
+mod tricore_names;
+static TRICORE: Names = Names::new(tricore_names::INS, tricore_names::REG, tricore_names::GRP);
 static RISCV: Names = Names::new(riscv_names::INS, riscv_names::REG, riscv_names::GRP);
 static WASM: Names = Names::new(WASM_INSN, WASM_REG, WASM_GROUP);
 #[path = "bpf_names.rs"]
@@ -138,6 +142,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         13 => Some(&WASM),
         14 => Some(&BPF_CLASSIC),
         15 => Some(&RISCV),
+        17 => Some(&TRICORE),
         _ => None,
     }
 }
@@ -154,6 +159,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         12 => mode & !0x6e == 0,
         14 => mode & !0x8000_0001 == 0,
         15 => mode & !7 == 0,
+        17 => mode & !0xfe == 0,
         _ => false,
     }
 }
@@ -731,6 +737,7 @@ pub(super) fn decode(
         2 => crate::mips::decode(bytes, pc, mode, endian),
         5 => crate::sparc::decode(bytes, pc, mode),
         15 => crate::riscv::decode(bytes, pc, mode),
+        17 => crate::tricore::decode(bytes, pc, mode),
         _ => None,
     }?;
     let table = match arch {

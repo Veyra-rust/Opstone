@@ -37,6 +37,8 @@ cases = [
     ("bpf-basic", "test_basic", ("BPF",)),
     ("bpf-iter", "test_iter", ("BPF",)),
     ("bpf-detail", "test_bpf", ()),
+    ("tricore-iter", "test_iter", ("TRICORE",)),
+    ("tricore-detail", "test_tricore", ()),
     ("xcore-basic", "test_basic", ("XCORE",)),
     ("xcore-iter", "test_iter", ("XCORE",)),
     ("xcore-detail", "test_xcore", ()),

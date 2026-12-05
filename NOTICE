@@ -41,6 +41,12 @@ example derive from the same release. Its backend credits Fotis Loukos (2016)
 and LLVM under the University of Illinois/NCSA license.
 The SPARC decision tables and mappings adapt the stable backend by Nguyen Anh
 Quynh and LLVM under the University of Illinois/NCSA license.
+The TriCore tables, operand shapes, writer layouts and mapping behavior derive
+from the stable backend by Nguyen Anh Quynh, Rot127 and the LLVM Project
+under the Capstone and University of Illinois/NCSA license terms.
+The TriCore tables, register mappings and operand metadata derive from the
+stable backend by Nguyen Anh Quynh, Rot127 and the LLVM contributors. The
+source identifies the University of Illinois/NCSA license.
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

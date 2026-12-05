@@ -55,6 +55,8 @@ The Win64 MSVC runner and the 32-bit i686 GNU/Linux runner each matched 162 layo
 
 Both host jobs subsequently passed the expanded allocator controls for growth, shrinking, rollback after a failed realloc, and custom skip-data formatting at commit `289a4e8`. [Win64 callback run](https://github.com/Veyra-rust/Opstone/actions/runs/47480786476/job/145550957436) [i686 Linux callback run](https://github.com/Veyra-rust/Opstone/actions/runs/47480786476/job/145550957213)
 
+Both hosts passed the additional EVM and WebAssembly typed custom printer controls at commit `0590f70`. [Callback CI](https://github.com/Veyra-rust/Opstone/actions/runs/47481130436)
+
 The same checks run with `python capstone-ffi/tools/host_clients.py --target TARGET --reference CHECKOUT` on either host. Use a checkout at the stable commit, add the target with rustup, and install Ninja and CMake. Linux also needs the 32-bit C toolchain. Windows uses an x64 MSVC developer command prompt.
 
 ## Verification

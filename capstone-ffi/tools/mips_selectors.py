@@ -5,7 +5,7 @@ from functools import lru_cache
 
 
 @lru_cache(maxsize=1)
-def leaf_inputs(path):
+def leaf_inputs(path, jump_bytes=2):
     text = path.read_text()
     output = {}
     for name, table in re.findall(r"DecoderTable(\w+)\[\] = \{(.*?)\};", text, re.S):
@@ -30,13 +30,13 @@ def leaf_inputs(path):
             if op == "ExtractField":
                 pending.append((end, mask, value, *args))
             elif op in ("CheckField", "CheckPredicate", "FilterValue"):
-                skip = int.from_bytes(bytes(args[-2:]), "little")
+                skip = int.from_bytes(bytes(args[-jump_bytes:]), "little")
                 pending.append((end + skip, mask, value, shift, width))
                 if op == "CheckPredicate":
                     pending.append((end, mask, value, shift, width))
                     continue
                 start, count = (shift, width) if op == "FilterValue" else args[:2]
-                encoded = args[:-2] if op == "FilterValue" else args[2:-2]
+                encoded = args[:-jump_bytes] if op == "FilterValue" else args[2:-jump_bytes]
                 immediate = sum((b & 127) << (7 * i) for i, b in enumerate(encoded))
                 m = ((1 << count) - 1) << start
                 v = immediate << start
