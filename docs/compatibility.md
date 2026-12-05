@@ -62,14 +62,19 @@ python3 capstone-ffi/tools/inventory.py
 python3 capstone-ffi/tools/loader.py
 python3 capstone-ffi/tools/clients.py
 python3 capstone-ffi/tools/differential.py
-python3 capstone-ffi/tools/differential.py --arch AArch64 --strict
+python3 capstone-ffi/tools/differential.py --arch ARM --arch AArch64 --strict
+python3 capstone-ffi/tools/differential.py --arch ARM --arch AArch64 --address 0x100000004 \
+  --opposite-endian --unsigned --noregname --strict --output target/stable-abi/differential/ARM-options
+# Build the zero-initialized x86 reference using the commands in docs/x86-stable.md.
+python3 capstone-ffi/tools/differential.py --arch X86 --reference-library target/x86-5-zero \
+  --output target/stable-abi/differential/X86-zero --strict
 python3 capstone-ffi/tools/binding_clients.py
 python3 capstone-ffi/tools/check_wasm.py
 python3 capstone-ffi/tools/check_mos65xx.py
 python3 capstone-ffi/tools/results.py
 ```
 
-The client tests build unmodified stable C clients against both libraries and compare stdout and exit status. The fixture test uses the tag's Python binding with each shared library in a separate process. It compares every active row of `suite/MC/ARM`, `AArch64` and `X86` at address zero with the fixture's mode and syntax. Each row uses a fresh handle. The counts cover public fields, including register access and x86 encoding metadata, separately from text. Either comparison accepts `--strict` to fail on every omission or divergence. The reports under `target/stable-abi/{clients,differential}` include complete cases and field names.
+The client tests build unmodified stable C clients against both libraries and compare stdout and exit status. The fixture test uses the tag's Python binding with each shared library in a separate process. It compares every active row of `suite/MC/ARM`, `AArch64` and `X86` at address zero with the fixture's mode and syntax. Each row uses a fresh handle. The counts cover public fields, including register access and x86 encoding metadata, separately from text. Use `--strict` to fail on every omission or divergence. The extra ARM option run reverses A32 and ARM64 words or Thumb halfwords before comparing the records at the supplied address. The raw x86 comparison includes eight rows with values left uninitialized by the ordinary upstream build. The separate zero-initialized x86 reference gives deterministic values for those fields. [x86 compiler and field details](x86-stable.md) The reports under `target/stable-abi/{clients,differential}` include complete cases and field names.
 
 The shipping crate depends only on the safe native Opstone crate. The license and copyright notices for the official 5.0.9 headers and mapping data accompany the shim in [the stable Capstone license](../capstone-ffi/LICENSE-Capstone.txt). Generated Rust C layouts, names and metadata are checked in. Regeneration uses `capstone-ffi/tools/generate.py` after preparing the pinned reference, with bindgen 0.73.2, libclang, a C compiler and the pinned development checkout (set `CAPSTONE` when it is outside the sibling `capstone` directory). The ARM selector generator reads the stable LLVM decoding tables, public instruction mappings, operand access metadata and printer writeback cases. The stable shim uses the selected raw opcode to supply the 5.0.9 fields. These tools and the reference C library are development dependencies.
 
@@ -80,14 +85,17 @@ The fixture corpus contains positive examples. A structured match requires ident
 | Fixture set | Cases | Decoded | Exact text | Exact structured | Exact rows |
 |---|---:|---:|---:|---:|---:|
 | AArch64 | 4,400 | 4,400 | 4,400 | 4,400 | 4,400 |
-| ARM | 5,691 | 5,691 | 5,632 | 5,362 | 5,313 |
+| ARM | 5,691 | 5,691 | 5,691 | 5,691 | 5,691 |
 | X86 | 2,745 | 2,745 | 2,745 | 2,737 | 2,737 |
-| Total | 12,836 | 12,836 | 12,777 | 12,499 | 12,450 |
+| Total | 12,836 | 12,836 | 12,836 | 12,828 | 12,828 |
 
 | Fixture set | Mismatches by field across the corpus |
 |---|---|
-| ARM | operands 271, access 129, flags 65, text 59, groups 22, id 1, read 1, write 1 |
 | X86 | operands 8, access 4 |
+
+10,091/10,091 ARM and ARM64 option checks at address `0x100000004` with opposite-endian inputs, unsigned immediates and ARM register-number syntax matched every measured field and both text strings.
+
+2,745/2,745 x86 fixtures against the same 5.0.9 sources compiled with Clang automatic variable initialization set to zero matched every measured field and both text strings.
 
 The host C and Rust probes agree on 162 sizes, alignments and field offsets across 22 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.
 

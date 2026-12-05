@@ -42,6 +42,8 @@ jobs:
           python3 capstone-ffi/tools/binding_clients.py
           python3 capstone-ffi/tools/clients.py
           python3 capstone-ffi/tools/differential.py
+          python3 capstone-ffi/tools/differential.py --arch ARM --arch AArch64 --strict
+          python3 capstone-ffi/tools/differential.py --arch ARM --arch AArch64 --address 0xffffffffffffff00 --opposite-endian --unsigned --noregname --output target/stable-abi/arm-options --strict
       - name: Require exact MOS65XX, EVM and WebAssembly corpus records
         run: |
           python3 capstone-ffi/tools/check_mos65xx.py

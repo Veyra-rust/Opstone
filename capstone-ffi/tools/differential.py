@@ -14,7 +14,7 @@ WORK=ROOT/"target/stable-abi"
 UP=WORK/"upstream"
 OUT=WORK/"differential"
 
-def records(library, architectures):
+def records(library, architectures, address, opposite_endian, unsigned, noregname):
     sys.dont_write_bytecode=True
     sys.path.insert(0,str(UP/"bindings/python"))
     os.environ["LIBCAPSTONE_PATH"]=str(library)
@@ -26,18 +26,26 @@ def records(library, architectures):
             archname,mode,syntax=map(str.strip,lines[0].strip("# ").split(","))
             mode_bits=0
             for flag in re.findall(r'CS_MODE_\w+',mode):mode_bits|=getattr(cs,flag)
+            if opposite_endian:
+                mode_bits ^= cs.CS_MODE_BIG_ENDIAN
+                mode += "/opposite-endian"
+            if noregname and arch=="ARM":syntax="CS_OPT_SYNTAX_NOREGNAME"
             syntax_bits=getattr(cs,syntax,0)
             for row,line in enumerate(lines[1:],2):
                 if not line.strip() or line.lstrip().startswith(("#","//")):continue
                 data=bytes(int(t,16) for t in re.split('[,\\s]+',line.split('=')[0].strip()))
-                case={"arch":arch,"mode":mode,"syntax":syntax,"location":f"{path.name}:{row}","bytes":data.hex()}
+                if opposite_endian:
+                    unit = 2 if mode_bits & cs.CS_MODE_THUMB else 4
+                    data = b"".join(data[n:n+unit][::-1] for n in range(0,len(data),unit))
+                case={"address":address,"unsigned":unsigned,"arch":arch,"mode":mode,"syntax":syntax,"location":f"{path.name}:{row}","bytes":data.hex()}
                 try:
                     engine=cs.Cs(getattr(cs,archname),mode_bits)
                     engine.detail=True
                     if syntax_bits:engine.syntax=syntax_bits
+                    if unsigned:engine.imm_unsigned=True
                 except cs.CsError as e:
                     print(json.dumps([case,{"setup":e.errno}]));continue
-                i=next(engine.disasm(data,0,1),None)
+                i=next(engine.disasm(data,address,1),None)
                 if not i:print(json.dumps([case,{"rejected":True}]));continue
                 rec=dict(id=i.id,size=i.size,text=[i.mnemonic,i.op_str],read=i.regs_read,write=i.regs_write,groups=i.groups,access=i.regs_access())
                 ops=[]
@@ -65,13 +73,32 @@ def records(library, architectures):
                 print(json.dumps([case,rec],separators=(",",":")))
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--library",type=Path);p.add_argument("--arch",action="append",choices=("ARM","AArch64","X86"));p.add_argument("--strict",action="store_true");args=p.parse_args()
-    if args.library:records(args.library,args.arch or ("ARM","AArch64","X86"));return
-    out=OUT if not args.arch else OUT/("-".join(args.arch))
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--library",type=Path)
+    p.add_argument("--reference-library",type=Path,default=WORK/"reference",help="directory containing the pinned reference shared library")
+    p.add_argument("--output",type=Path)
+    p.add_argument("--arch",action="append",choices=("ARM","AArch64","X86"))
+    p.add_argument("--address",type=lambda s:int(s,0),default=0)
+    p.add_argument("--opposite-endian",action="store_true",help="reverse ARM words or Thumb halfwords and toggle the endian mode")
+    p.add_argument("--unsigned",action="store_true",help="enable CS_OPT_UNSIGNED")
+    p.add_argument("--noregname",action="store_true",help="enable ARM register-number syntax")
+    p.add_argument("--strict",action="store_true")
+    args=p.parse_args()
+    architectures=args.arch or ("ARM","AArch64","X86")
+    if args.opposite_endian and "X86" in architectures:
+        p.error("--opposite-endian requires --arch ARM or --arch AArch64")
+    if args.library:
+        records(args.library,architectures,args.address,args.opposite_endian,args.unsigned,args.noregname)
+        return
+    out=args.output or (OUT if not args.arch else OUT/("-".join(args.arch)))
     out.mkdir(exist_ok=True,parents=True)
-    for name,path in [("reference",WORK/"reference"),("rust",WORK/"rust/release")]:
+    flags=["--address",str(args.address)]
+    for a in architectures:flags.extend(("--arch",a))
+    for option in ("opposite_endian","unsigned","noregname"):
+        if getattr(args,option):flags.append("--"+option.replace("_","-"))
+    for name,path in [("reference",args.reference_library.resolve()),("rust",WORK/"rust/release")]:
         with (out/(name+".jsonl")).open("w") as sink:
-            subprocess.run([sys.executable,__file__,"--library",path,*[flag for a in args.arch or [] for flag in ("--arch",a)]],stdout=sink,check=True)
+            subprocess.run([sys.executable,__file__,"--library",path,*flags],stdout=sink,check=True)
     stats=defaultdict(Counter);fields=defaultdict(Counter)
     with (out/"reference.jsonl").open() as ref,(out/"rust.jsonl").open() as obs,(out/"mismatches.jsonl").open("w") as sink:
         for r,g in zip(ref,obs,strict=True):

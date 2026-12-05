@@ -3,9 +3,19 @@ use super::*;
 #[path = "arm64_sysops.rs"]
 mod sysops;
 pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> Option<Record> {
+    let data = *bytes.first_chunk::<4>()?;
+    let word = if endian == Endian::Big {
+        u32::from_be_bytes(data)
+    } else {
+        u32::from_le_bytes(data)
+    };
+    // The stable pair-offset, logical-immediate and move-wide printers choose
+    // their own sign convention independently of CS_OPT_UNSIGNED.
+    let signed_printer = word & 0x3a00_0000 == 0x2800_0000
+        || matches!(word & 0x1f80_0000, 0x1200_0000 | 0x1280_0000);
     let i = a64::AArch64 {
         endian,
-        unsigned_immediates: unsigned,
+        unsigned_immediates: unsigned && !signed_printer,
         ..Default::default()
     }
     .decode_one(bytes, pc)
@@ -278,7 +288,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
             .collect::<Vec<_>>()
             .join(", ");
     }
-    if stem == "ands" && !unsigned {
+    if stem == "ands" {
         if let Some(a64::Operand {
             value: a64::OperandValue::Immediate(v),
             ..

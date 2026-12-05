@@ -204,10 +204,15 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
     let arm = unsafe { &mut r.detail.__bindgen_anon_1.arm };
     let bang = r.args.contains('!');
     arm.writeback = bang || wb & 1 != 0;
-    arm.post_index = !bang && wb & 2 != 0;
+    let a32_extra_load_store =
+        mode & 16 == 0 && matches!(name, "ldrd" | "strd" | "ldrh" | "ldrsh" | "ldrsb" | "strh");
+    arm.post_index = !bang && !a32_extra_load_store && wb & 2 != 0;
     r.detail.writeback = arm.writeback;
     let n = usize::from(arm.op_count);
-    let stem = r.mnemonic.split('.').next().unwrap_or("");
+    let stem = ARM
+        .lookup('i', r.id)
+        .and_then(|n| n.to_str().ok())
+        .unwrap_or(name);
     if matches!(stem, "msr" | "mrs") {
         arm.update_flags = false;
     } else if write.contains(&(ARM.reg(Some("cpsr")) as u16)) {
@@ -219,6 +224,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
         .is_some_and(|s| matches!(s, "1" | "2" | "3" | "4"));
     let load = stem.starts_with("ldm") || stem.starts_with("vldm");
     let multi = load || stem.starts_with("stm") || stem.starts_with("vstm");
+    let lane_list = arm.operands.first().is_some_and(|o| o.neon_lane >= 0);
     let mem = arm.operands[..n]
         .iter()
         .position(|o| o.type_ == super::ARM_OP_MEM);
@@ -240,7 +246,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             } else if k > index {
                 1
             } else {
-                let j = if stem.ends_with('1') || stem.ends_with('2') {
+                let j = if stem.ends_with('1') || (stem.ends_with('2') && !lane_list) {
                     1
                 } else {
                     index
@@ -250,11 +256,12 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
         } else if matches!(stem, "vldr" | "vstr") && op.type_ == super::ARM_OP_MEM {
             1
         } else if multi && k > 0 {
-            if load {
-                2
-            } else {
-                1
-            }
+            access
+                .get(usize::from(!(r.size == 2 && load)))
+                .copied()
+                .unwrap_or(0)
+        } else if r.size == 2 && load && k == 0 {
+            3
         } else if matches!(
             op.type_,
             super::ARM_OP_PIMM | super::ARM_OP_CIMM | super::ARM_OP_SYSREG
@@ -275,7 +282,46 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             } else {
                 0
             }
-        } else if op.type_ == super::ARM_OP_REG && k >= 1 && op.shift.type_ != 0 {
+        } else if mem.is_some_and(|m| k > m) {
+            u8::from(op.type_ == super::ARM_OP_REG)
+        } else if (name.starts_with("ldr") && op.type_ == super::ARM_OP_MEM && mode & 16 != 0)
+            && unsafe { op.__bindgen_anon_1.mem.base } == ARM.reg(Some("pc"))
+        {
+            1
+        } else if matches!(name, "ssat" | "ssat16" | "usat" | "usat16") && k == 2 {
+            access.get(1).copied().unwrap_or(0)
+        } else if matches!(
+            name,
+            "mrrc" | "mrrc2" | "mcrr" | "mcrr2" | "mrc" | "mrc2" | "mcr" | "mcr2"
+        ) && op.type_ == super::ARM_OP_REG
+        {
+            access.get(k.saturating_sub(2)).copied().unwrap_or(0)
+        } else if name == "vmsr" && k == 1 {
+            access.first().copied().unwrap_or(0)
+        } else if op.type_ == super::ARM_OP_REG
+            && k >= 1
+            && op.shift.type_ != 0
+            && matches!(
+                name,
+                "adc"
+                    | "add"
+                    | "and"
+                    | "bic"
+                    | "cmn"
+                    | "cmp"
+                    | "eor"
+                    | "mov"
+                    | "mvn"
+                    | "orr"
+                    | "orn"
+                    | "rsb"
+                    | "rsc"
+                    | "sbc"
+                    | "sub"
+                    | "teq"
+                    | "tst"
+            )
+        {
             1
         } else {
             access.get(k).copied().unwrap_or(0)

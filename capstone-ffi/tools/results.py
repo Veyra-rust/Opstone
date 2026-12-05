@@ -22,6 +22,14 @@ print("\n| Fixture set | Mismatches by field across the corpus |")
 print("|---|---|")
 for a,c in sorted(fields.items()):
     print("|",a,"|",", ".join(f"{k} {v:,}" for k,v in c.most_common()),"|")
+for directory, description in [
+    ("ARM-options", "ARM and ARM64 option checks at address `0x100000004` with opposite-endian inputs, unsigned immediates and ARM register-number syntax"),
+    ("X86-zero", "x86 fixtures against the same 5.0.9 sources compiled with Clang automatic variable initialization set to zero"),
+]:
+    path=target/"differential"/directory/"summary.json"
+    if path.exists():
+        data=sum((Counter(v) for v in json.loads(path.read_text())["counts"].values()),Counter())
+        print(f"\n{data['exact']:,}/{data['cases']:,} {description} matched every measured field and both text strings.")
 print("\nThe host C and Rust probes agree on 162 sizes, alignments and field offsets across 22 public types on arm64 macOS. The dynamic-loader test compiled a client against the real 5.0.9 shared library and ran that same executable with each implementation. Its output matched. The wide callback and EVM PUSH32 controls separately check the 24-byte public record and full cursor advancement.\n")
 programs={k:v for k,v in clients.items() if k not in ("controls","allocator")}
 print(f"{sum(v['exact'] for v in programs.values())}/{len(programs)} unmodified upstream C program/configuration pairs produced byte-identical output and exit status. The public API controls and the custom allocator controls {'passed' if all(clients[k]['exact'] for k in ('controls', 'allocator')) else 'failed'}.\n")

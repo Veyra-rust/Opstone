@@ -7,6 +7,8 @@ struct Common(
 );
 #[path = "arm_encoding.rs"]
 mod arm_encoding;
+#[path = "arm_printer.rs"]
+mod arm_printer;
 #[path = "arm_sysregs.rs"]
 mod arm_sysregs;
 #[path = "arm_types.rs"]
@@ -300,6 +302,7 @@ fn arm_record(
             .trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .len();
         legacy_args.push_str(match (syntax, &part[..n]) {
+            (_, "APSR_nzcv") => "apsr_nzcv",
             (3, v) => v,
             (_, "r9") => "sb",
             (_, "r10") => "sl",
@@ -586,10 +589,20 @@ fn arm_record(
                     dst.subtracted = mem.scale < 0;
                     mem.index = 0;
                     mem.scale = 1;
+                } else if suffix.starts_with('{') {
+                    dst.type_ = ARM_OP_IMM;
+                    dst.__bindgen_anon_1.imm = mem.disp;
+                    mem.disp = 0;
                 } else if suffix.starts_with('#') {
                     dst.type_ = ARM_OP_IMM;
-                    dst.__bindgen_anon_1.imm = mem.disp.saturating_abs();
-                    dst.subtracted = mem.disp < 0;
+                    let coprocessor = plain.starts_with("ldc") || plain.starts_with("stc");
+                    let signed_offset = thumb || coprocessor;
+                    dst.__bindgen_anon_1.imm = if signed_offset {
+                        mem.disp
+                    } else {
+                        mem.disp.saturating_abs()
+                    };
+                    dst.subtracted = !signed_offset && suffix.starts_with("#-");
                     mem.disp = 0;
                 }
                 if dst.type_ != 0 {
@@ -781,7 +794,9 @@ pub fn decode(
         }
     }
     if arch == 0 {
+        arm_printer::prepare(&mut r, mode, bytes, unsigned);
         arm_encoding::finish(&mut r, mode, bytes);
+        arm_printer::finish(&mut r, mode, bytes);
     }
     if arch == 3 {
         x86_stable::finish(&mut r, mode, syntax);
