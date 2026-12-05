@@ -2,7 +2,7 @@
 name = "opstone"
 version = "0.1.0"
 edition = "2021"
-description = "Native Rust disassembly for AArch64, AArch32, Thumb and x86"
+description = "Native multi-architecture disassembly with structured instruction records"
 repository = "https://github.com/Veyra-rust/Opstone"
 license = "BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception) AND NCSA"
 publish = false

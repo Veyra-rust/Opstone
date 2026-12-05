@@ -10,6 +10,16 @@ Add Opstone to a Rust project from GitHub.
 cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 ```
 
+## Using the Capstone 5 C interface
+
+Build the static and shared libraries from an Opstone checkout. The build uses the checked-in Rust sources and tables.
+
+```sh
+cargo build --release --locked --offline --manifest-path capstone-ffi/Cargo.toml --target-dir target/capstone5
+```
+
+Use the 5.0.9 headers in `capstone-ffi/include` and link the library from `target/capstone5/release`. On Linux and macOS, applications can link the static `libcapstone.a` directly. For dynamic loading, install the shared library under the versioned filename expected by existing clients, `libcapstone.so.5` on Linux or `libcapstone.5.dylib` on macOS. The Windows shared build produces `capstone.dll`. [Public API and platform verification](docs/compatibility.md)
+
 ## Selecting a backend
 
 | Input mode | Rust decoder |
