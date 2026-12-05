@@ -24,8 +24,8 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 13 | WebAssembly | Default | Implemented. [Scope and verification](wasm.md) |
 | 14 | BPF | Classic/extended, little/big endian | Implemented |
 | 15 | RISC-V | RV32/64, compressed | Implemented |
-| 16 | SuperH | SH2/2A/3/4/4A, DSP, FPU, big endian | Missing |
-| 17 | TriCore | 1.10/1.20/1.30/1.31/1.60/1.61/1.62 | Missing |
+| 16 | SuperH | SH1/2/2A/3/4/4A, DSP, FPU, little and big endian | Implemented. [Corpus and timings](sh.md) |
+| 17 | TriCore | 1.10/1.20/1.30/1.31/1.60/1.61/1.62 | Implemented. [Coverage and fixture differences](tricore.md) |
 
 The stable MOS mode mask rejects standalone 65816 bit 16. Opening with either long-width flag selects the CPU. Setting the mode to zero then retains the selected CPU and clears both widths. Stable EVM accepts only mode zero at open and ignores subsequent mode changes.
 

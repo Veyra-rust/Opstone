@@ -25,6 +25,11 @@ jobs:
         run: sh capstone-ffi/tools/prepare-reference.sh target/capstone-git
       - name: Build Opstone's static and shared libraries offline
         run: cargo build --release --offline --locked --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
+      - name: Install the SuperH regeneration parser
+        run: |
+          python3 -m venv target/sh-gen-env
+          target/sh-gen-env/bin/python -m pip install pycparser==2.23
+          target/sh-gen-env/bin/python tools/stable/gen_sh.py target/capstone-git --check
       - name: Check regenerated stable opcode tables
         run: |
           python3 tools/stable/gen_mips.py target/capstone-git --check
@@ -60,6 +65,10 @@ jobs:
         run: python3 capstone-ffi/tools/check_riscv.py
       - name: Compare XCore instructions, modes and iterator behavior
         run: python3 capstone-ffi/tools/check_xcore.py
+      - name: Compare SuperH modes and DSP packets
+        run: |
+          python3 capstone-ffi/tools/check_sh.py
+          python3 capstone-ffi/tools/check_sh_binding.py
       - name: Compare M680X opcode pages and addressing modes
         run: python3 capstone-ffi/tools/check_m680x.py
       - name: Compare MIPS encodings, modes and streams
@@ -76,6 +85,7 @@ jobs:
           name: stable-abi-${{ matrix.os }}
           path: |
             target/stable-abi/mips/summary.json
+            target/stable-abi/sh/summary.json
             target/stable-abi/m680x/summary.json
             target/stable-abi/tricore/summary.json
             target/stable-abi/tms320c64x/summary.json

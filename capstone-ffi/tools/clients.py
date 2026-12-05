@@ -53,6 +53,7 @@ cases = [
     ("mips-detail", "test_mips", ()),
     ("m680x-basic", "test_basic", ("M680X",)),
     ("m680x-iter", "test_iter", ("M680X",)),
+    ("sh-detail", "test_sh", ()),
     ("m680x-detail", "test_m680x", ()),
     ("allocator", None, ()),
     ("riscv-basic","test_basic",("RISCV",)),
@@ -86,5 +87,5 @@ for label, program, macros in cases:
                       added=sum(s.startswith("+") and not s.startswith("+++") for s in diff))
     print(label,truth[label])
 (out/"summary.json").write_text(json.dumps(truth,indent=2)+"\n")
-required={"mnemonic","controls","wasm-basic","wasm-detail"}
+required={"sh-detail","mnemonic","controls","wasm-basic","wasm-detail"}
 if any(not row["exact"] and (args.strict or k in required) for k,row in truth.items()):sys.exit(1)

@@ -1,6 +1,6 @@
 # Opstone
 
-Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 and M680X families, EVM bytecode, WebAssembly, classic and extended BPF, RISC-V, XCore, MIPS, SPARC, TMS320C64x and TriCore. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
+Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 and M680X families, EVM bytecode, WebAssembly, classic and extended BPF, RISC-V, XCore, MIPS, SPARC, TMS320C64x, TriCore and SuperH. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
 [Implementation status and roadmap](Progress.md)
 
@@ -23,6 +23,7 @@ cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 | SPARC or SPARC V9 | `sparc::Sparc` |
 | Infineon TriCore | `tricore::TriCore(profile)` |
 | TMS320C64x | `tms320c64x::Tms320C64x { endian, detail: true }` |
+| SuperH | `sh::SuperH::new(sh::Cpu::Sh4A, Endian::Big)`. Select FPU or DSP decoding with `with_fpu` and `with_dsp`. [Compatibility](docs/sh.md) |
 | M680X | `m680x::M680x::new(m680x::Cpu::M6809)`. Select the CPU profile for the input. |
 | XCore | `xcore::XCore` |
 | RV32/RV64 with optional compressed instructions | `riscv::RiscV` |

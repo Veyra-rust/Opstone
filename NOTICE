@@ -27,6 +27,9 @@ The classic and extended BPF decoder and name mappings adapt Capstone
 The RISC-V tables and mappings adapt the stable backend by Rodrigo Cortes
 Porto and Shawn Chang (HardenedLinux, 2018) and LLVM under the University of
 Illinois/NCSA license.
+The SuperH opcode selector, operand recipes, DSP packet operations, names and
+formatting adapt the Capstone 5.0.9 SH backend by Yoshinori Sato (2022), under
+the BSD 3-Clause license.
 The M680X CPU, opcode and operand-property tables, addressing-mode behavior,
 and stock client corpus derive from Capstone 5.0.9's M680X backend by Wolfgang
 Schwotzer <wolfgang.schwotzer@gmx.net> (2017), under the BSD 3-Clause license.

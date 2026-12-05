@@ -124,6 +124,10 @@ static C64X: Names = Names::new(C64X_INSN, C64X_REG, C64X_GROUP);
 #[path = "m680x_names.rs"]
 mod m680x_names;
 static M680X: Names = Names::new(m680x_names::INS, m680x_names::REG, m680x_names::GRP);
+#[rustfmt::skip]
+#[path = "sh_names.rs"]
+mod sh_names;
+static SH: Names = Names::new(sh_names::INS, sh_names::REG, sh_names::GRP);
 static XCORE: Names = Names::new(XCORE_INSN, XCORE_REG, XCORE_GROUP);
 static EVM: Names = Names::new(EVM_INSN, EVM_REG, EVM_GROUP);
 static X86: Names = Names::new(X86_INSN, X86_REG, X86_GROUP);
@@ -136,6 +140,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         5 => Some(&SPARC),
         7 => Some(&XCORE),
         10 => Some(&M680X),
+        16 => Some(&SH),
         9 => Some(&C64X),
         11 => Some(&EVM),
         12 => Some(&MOS),
@@ -155,6 +160,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         5 => mode & !0x8000_0010 == 0,
         7 | 9 => mode & !0x8000_0000 == 0,
         10 => opstone::m680x::Cpu::from_mode(mode).is_some(),
+        16 => opstone::sh::SuperH::from_mode(mode).is_some(),
         11 | 13 => mode == 0,
         12 => mode & !0x6e == 0,
         14 => mode & !0x8000_0001 == 0,
@@ -729,6 +735,7 @@ pub(super) fn decode(
         3 => x86_stable::decode(bytes, pc, mode, syntax, unsigned),
         7 => crate::xcore::decode(bytes, pc),
         10 => crate::m680x::decode(bytes, pc, mode, unsigned),
+        16 => crate::sh::decode(bytes, pc, mode),
         9 => crate::tms320c64x::decode(bytes, pc, endian, cfg.detail),
         11 => crate::evm::decode(bytes, pc),
         12 => crate::mos::decode(bytes, pc, mode, syntax),

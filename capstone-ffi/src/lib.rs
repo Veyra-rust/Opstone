@@ -13,6 +13,7 @@ mod mips;
 mod mos;
 mod names;
 mod riscv;
+mod sh;
 mod tricore;
 mod sparc;
 mod tms320c64x;
@@ -188,7 +189,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         1 | 3 if cfg.arch == 13 => OPTION,
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 5 => OK,
-        1 if cfg.arch == 10 => OK,
+        1 if matches!(cfg.arch, 10 | 16) => OK,
         1 if matches!(cfg.arch, 0 | 1 | 7 | 9 | 11 | 14 | 15 | 17)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
@@ -201,6 +202,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             cfg.detail = value != 0;
             OK
         }
+        3 if cfg.arch == 16 && value & !0x8000_00fe == 0 => OK,
         3 if cfg.arch == 10 && value & !0x7fe == 0 => OK,
         3 if cfg.arch == 11 || (cfg.arch == 7 && value & !0x8000_0000 == 0) => OK,
         3 if cfg.arch == 2 && value & !0x8000_00fc == 0 => {
@@ -311,7 +313,7 @@ fn next(
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
             0..=2 | 5 => 4,
-            7 | 17 => 2,
+            7 | 16 | 17 => 2,
             9 => 4,
             14 => 8,
             15 if cfg.mode & 4 != 0 => 2,
@@ -530,7 +532,7 @@ pub unsafe extern "C" fn cs_regs_access(
         return DETAIL;
     }
     info(h, p, |arch, d| {
-        if !matches!(arch, 0 | 1 | 3 | 10 | 14 | 17) {
+        if !matches!(arch, 0 | 1 | 3 | 10 | 14 | 16 | 17) {
             if let Some(engine) = engine(h) {
                 engine.err.store(ARCH, Ordering::Relaxed);
             }
@@ -547,6 +549,16 @@ pub unsafe extern "C" fn cs_regs_access(
 }
 unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Option<u32>) -> i32 {
     info(h, p, |arch, x| {
+        // 5.0.9 has a SuperH case for cs_op_index but omits it from cs_op_count.
+        if arch == 16 {
+            let code = if occurrence.is_none() { HANDLE } else { OK };
+            if let Some(engine) = engine(h) {
+                engine.err.store(code, Ordering::Relaxed);
+            }
+            if occurrence.is_none() {
+                return -1;
+            }
+        }
         let d = &x.__bindgen_anon_1;
         let mut n = 0;
         let len = match arch {
@@ -556,6 +568,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             5 => d.sparc.op_count,
             7 => d.xcore.op_count,
             10 => d.m680x.op_count,
+            16 => d.sh.op_count,
             9 => d.tms320c64x.op_count,
             11 => 0,
             14 => d.bpf.op_count,
@@ -573,6 +586,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 5 => d.sparc.operands.get(i).map(|o| o.type_),
                 7 => d.xcore.operands.get(i).map(|o| o.type_),
                 10 => d.m680x.operands.get(i).map(|o| o.type_),
+                16 => d.sh.operands.get(i).map(|o| o.type_),
                 9 => d.tms320c64x.operands.get(i).map(|o| o.type_),
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
                 14 => d.bpf.operands.get(i).map(|o| o.type_),

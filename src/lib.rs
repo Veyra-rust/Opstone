@@ -10,6 +10,7 @@ pub mod m680x;
 pub mod mips;
 pub mod mos65xx;
 pub mod riscv;
+pub mod sh;
 pub mod sparc;
 mod tablegen;
 pub mod tms320c64x;
