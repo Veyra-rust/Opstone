@@ -73,6 +73,18 @@ impl Instruction {
         self.descriptor.name
     }
     pub fn write_operands(&self, out: &mut impl fmt::Write) -> fmt::Result {
+        self.write_operands_with(out, |w, n| match n {
+            ..=-10 => write!(w, "-0x{:x}", n.unsigned_abs()),
+            10.. => write!(w, "0x{n:x}"),
+            _ => write!(w, "{n}"),
+        })
+    }
+    /// Render the normal operand layout with caller-supplied immediate formatting.
+    pub fn write_operands_with<W: fmt::Write>(
+        &self,
+        out: &mut W,
+        mut number: impl FnMut(&mut W, i32) -> fmt::Result,
+    ) -> fmt::Result {
         for p in self.descriptor.parts {
             match p {
                 Part::Text(s) => out.write_str(s)?,
@@ -80,11 +92,7 @@ impl Instruction {
                     Some(EncodedOperand::Register(r)) => {
                         out.write_str(r.name().ok_or(fmt::Error)?)?
                     }
-                    Some(EncodedOperand::Immediate(i)) if *i < -9 => {
-                        write!(out, "-0x{:x}", i.unsigned_abs())?
-                    }
-                    Some(EncodedOperand::Immediate(i)) if *i > 9 => write!(out, "0x{i:x}")?,
-                    Some(EncodedOperand::Immediate(i)) => write!(out, "{i}")?,
+                    Some(EncodedOperand::Immediate(i)) => number(out, *i)?,
                     None => (),
                 },
                 _ => (),

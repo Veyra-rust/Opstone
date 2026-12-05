@@ -58,6 +58,7 @@ macro_rules! emit {
     };
 }
 
+mod numeric;
 mod bpf;
 mod m680x;
 mod mos;
@@ -129,7 +130,7 @@ pub(super) fn render(
     slot: &mut cs_insn,
 ) -> bool {
     let arch = cfg.arch;
-    if !matches!(arch, 10..=14 | 16) {
+    if !matches!(arch, 7 | 10..=16) {
         return false;
     }
     let mut out = Stream {
@@ -138,6 +139,7 @@ pub(super) fn render(
         callback: cb,
     };
     match arch {
+        7 | 15 => numeric::render(&mut out, cfg, r, bytes, slot.address),
         10 => m680x::render(&mut out, cfg, r),
         12 => mos::render(&mut out, cfg, r, bytes),
         16 => sh::render(&mut out, r),

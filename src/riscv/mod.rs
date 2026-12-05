@@ -123,6 +123,12 @@ struct Descriptor {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PrintedImmediate {
+    Integer(i64),
+    Csr(u16),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Instruction {
     pub address: u64,
     pub size: u8,
@@ -178,6 +184,19 @@ impl Instruction {
         }
     }
     pub fn write_operands(&self, w: &mut impl fmt::Write) -> fmt::Result {
+        self.write_operands_with(w, |w, n| match n {
+            PrintedImmediate::Csr(v) => write!(w, "{v}"),
+            PrintedImmediate::Integer(v) if v.unsigned_abs() <= 9 => write!(w, "{v}"),
+            PrintedImmediate::Integer(v) if v < 0 => write!(w, "-0x{:x}", v.unsigned_abs()),
+            PrintedImmediate::Integer(v) => write!(w, "{v:#x}"),
+        })
+    }
+    /// Render the normal layout with caller-supplied integer and CSR formatting.
+    pub fn write_operands_with<W: fmt::Write>(
+        &self,
+        w: &mut W,
+        mut number: impl FnMut(&mut W, PrintedImmediate) -> fmt::Result,
+    ) -> fmt::Result {
         let imm = |idx: u8| match self.raw.get(usize::from(idx)) {
             Some(Operand::Immediate(v)) => Ok(*v),
             _ => Err(fmt::Error),
@@ -187,13 +206,7 @@ impl Instruction {
                 Piece::Text(s) => w.write_str(s)?,
                 Piece::Operand(idx) => match self.raw.get(usize::from(idx)) {
                     Some(Operand::Register(r)) => w.write_str(r.name().ok_or(fmt::Error)?)?,
-                    Some(Operand::Immediate(v)) if v.unsigned_abs() <= 9 => write!(w, "{v}")?,
-                    Some(Operand::Immediate(v)) => {
-                        if *v < 0 {
-                            w.write_char('-')?;
-                        }
-                        write!(w, "{:#x}", v.unsigned_abs())?;
-                    }
+                    Some(Operand::Immediate(v)) => number(w, PrintedImmediate::Integer(*v))?,
                     _ => return Err(fmt::Error),
                 },
                 Piece::Csr(idx) => {
@@ -201,7 +214,7 @@ impl Instruction {
                     if let Ok(j) = data::writer::CSR.binary_search_by_key(&n, |r| r.0) {
                         w.write_str(data::writer::CSR[j].1)?;
                     } else {
-                        write!(w, "{n}")?;
+                        number(w, PrintedImmediate::Csr(n))?;
                     }
                 }
                 Piece::Fence(idx) => {

@@ -10,11 +10,19 @@ import struct
 import subprocess
 import sys
 import tempfile
+from check_riscv import cases as riscv_cases
+from check_xcore import cases as xcore_cases
 from check_sh import MODES as SH_MODES
 from stream_corpus import ROOT, WORK
 
 
 def cases():
+    for _, m, flags, data, _ in xcore_cases():
+        if flags == 0 and data:
+            yield 7, m << 31, 0, data
+    for _, m, flags, data, _ in riscv_cases():
+        if flags == 0 and data:
+            yield 15, m, 0, data
     for cpu in (2, 4, 8, 32, 64, 96):
         for op in range(256):
             for syntax in (0, 5):
