@@ -90,8 +90,10 @@ pub(super) fn vfp(c: Ctx, w: u32) -> Option<Instruction> {
     let regs = list(first, count, if load { WR } else { RD });
     let mut i = if alias {
         let mut i = c.instruction(id, if load { "vpop" } else { "vpush" }, vec![regs]);
-        i.read(R::SP);
-        i.write(R::SP);
+        if c.mode == Mode::Thumb || c.cc.is_none() {
+            i.read(R::SP);
+            i.write(R::SP);
+        }
         i
     } else {
         c.instruction(

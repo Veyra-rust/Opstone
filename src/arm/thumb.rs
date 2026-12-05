@@ -402,7 +402,10 @@ pub(super) fn decode(mut c: Ctx, h: u32) -> Result<Instruction, DecodeError> {
             signed((h & 2047) << 1, 12),
             Mode::Thumb,
         ),
-        _ => return Err(c.unsupported("T16 system or miscellaneous")),
+        _ if simd::thumb16_allocated(c, h) => {
+            return Err(c.unsupported("T16 system or miscellaneous"))
+        }
+        _ => return Err(c.invalid()),
     };
     Ok(i.resolve(false))
 }

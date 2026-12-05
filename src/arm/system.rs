@@ -29,7 +29,10 @@ fn sync(c: Ctx, id: Id, option: u32) -> Instruction {
     i
 }
 fn cps(c: Ctx, imod: u32, mode_bit: bool, mask: u32, mode: u32) -> Option<Instruction> {
-    if imod == 1 || (imod == 0 && (!mode_bit || mask != 0)) || (!mode_bit && mode != 0) {
+    if imod == 1
+        || (c.mode == Mode::Thumb
+            && ((imod == 0 && (!mode_bit || mask != 0)) || (!mode_bit && mode != 0)))
+    {
         return None;
     }
     let name = match imod {
@@ -40,7 +43,11 @@ fn cps(c: Ctx, imod: u32, mode_bit: bool, mask: u32, mode: u32) -> Option<Instru
     let mut i = c.instruction(
         Id::CPS,
         name,
-        if mode_bit { vec![imm(mode)] } else { vec![] },
+        if mode_bit || imod == 0 {
+            vec![imm(mode)]
+        } else {
+            vec![]
+        },
     );
     if imod >= 2 {
         i.cps_flags = Some(mask as u8);
@@ -232,7 +239,7 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
     if thumb && w & 0xffff_f800 == 0xf3af_8000 && !c.mclass {
         return cps(c, (w >> 9) & 3, w & 256 != 0, (w >> 5) & 7, w & 31);
     }
-    if !thumb && w & 0xfff1_fe20 == 0xf100_0000 {
+    if !thumb && w >> 20 == 0xf10 && simd::arm_cps(c, w) {
         return cps(c, (w >> 18) & 3, w & (1 << 17) != 0, (w >> 6) & 7, w & 31);
     }
     if !thumb && w & !512 == 0xf101_0000 {

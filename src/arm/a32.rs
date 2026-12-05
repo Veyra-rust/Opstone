@@ -120,7 +120,7 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
         let mut i = c.instruction(Id::BKPT, "bkpt", vec![imm(((w >> 4) & 0xfff0) | rm)]);
         i.flow = Flow::Stop;
         i
-    } else if w & 0x0ff0_00f0 == 0x07f0_00f0 {
+    } else if w & 0xfff0_00f0 == 0xe7f0_00f0 {
         let mut i = c.instruction(Id::UDF, "udf", vec![imm(((w >> 4) & 0xfff0) | rm)]);
         i.flow = Flow::Stop;
         i

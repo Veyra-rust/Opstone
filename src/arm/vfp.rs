@@ -191,9 +191,7 @@ fn conversion(c: Ctx, w: u32, p: Precision, d: R) -> Option<Instruction> {
         10 | 11 | 14 | 15 => {
             let width = if high { 32 } else { 16 };
             let bits = ((w & 15) << 1) | ((w >> 5) & 1);
-            if bits > width {
-                return None;
-            }
+
             let fixed = match (sub & 1, high) {
                 (0, false) => "s16",
                 (0, true) => "s32",
@@ -209,7 +207,11 @@ fn conversion(c: Ctx, w: u32, p: Precision, d: R) -> Option<Instruction> {
                 c,
                 Id::VCVT,
                 &types,
-                vec![operand(d, RW), operand(d, RW), imm(width - bits)],
+                vec![
+                    operand(d, RW),
+                    operand(d, RW),
+                    imm(i64::from(width) - i64::from(bits)),
+                ],
             );
             i.writeback = true;
             i.decimal_immediates = width == 16;
@@ -237,7 +239,10 @@ fn conversion(c: Ctx, w: u32, p: Precision, d: R) -> Option<Instruction> {
 }
 
 pub(super) fn status_transfer(c: Ctx, word: u32) -> Option<Result<Instruction, DecodeError>> {
-    if word >> 28 == 15 || word & 0x0fe0_0fff != 0x0ee0_0a10 {
+    if word >> 28 == 15
+        || word & 0x0fe0_0f10 != 0x0ee0_0a10
+        || (word & 0xef != 0 && !simd::same_vfp_leaf(c, word, word & !0xef))
+    {
         return None;
     }
     let read = word & (1 << 20) != 0;

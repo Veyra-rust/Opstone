@@ -182,7 +182,21 @@ pub(super) fn decode(
             14 => (Id::RSB, "rsb"),
             _ => return Err(c.unsupported("T32 data processing")),
         };
-        let test = rd == 15 && s;
+        let pc_flags = rd == 15 && s;
+        let test = pc_flags && matches!(code, 0 | 4 | 8 | 13);
+        let unary = rn == 15 && matches!(code, 2 | 3);
+        let allocated_id = if unary {
+            if code == 2 {
+                Id::MOV
+            } else {
+                Id::MVN
+            }
+        } else {
+            id
+        };
+        if pc_flags && !test && !softfail::thumb_selects(c, w, allocated_id) {
+            return Err(c.invalid());
+        }
         let mut i = if test {
             let (id, name) = match code {
                 0 => (Id::TST, "tst"),
@@ -193,7 +207,7 @@ pub(super) fn decode(
             };
             wide = true;
             c.instruction(id, name, vec![reg(rn, RD), rhs])
-        } else if rn == 15 && matches!(code, 2 | 3) {
+        } else if unary {
             wide = !immediate || code == 2;
             if let Some(sh) = rhs.shift.filter(|_| code == 2) {
                 rhs.shift = None;

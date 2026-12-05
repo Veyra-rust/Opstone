@@ -112,7 +112,7 @@ pub(super) fn feature(c: Ctx, index: u32) -> bool {
     FEATURES[index as usize] & (1 << mode) != 0
 }
 
-fn allocated_vfp(c: Ctx, t: &[u8], w: u32) -> bool {
+fn allocated_simd(c: Ctx, t: &[u8], w: u32) -> bool {
     crate::tablegen::traverse(
         t,
         w,
@@ -122,15 +122,27 @@ fn allocated_vfp(c: Ctx, t: &[u8], w: u32) -> bool {
     .is_some()
 }
 
+pub(super) fn same_vfp_leaf(c: Ctx, word: u32, canonical: u32) -> bool {
+    let leaf = |w| {
+        crate::tablegen::traverse(
+            VFP,
+            w,
+            |p| feature(c, p),
+            |op, recipe, _| Some((op, recipe)),
+        )
+    };
+    leaf(word).is_some_and(|selected| Some(selected) == leaf(canonical))
+}
+
 pub(super) fn thumb_scalar_vfp(c: Ctx, w: u32) -> bool {
-    w >> 28 == 14 && allocated_vfp(c, VFP, w)
+    w >> 28 == 14 && allocated_simd(c, VFP, w)
 }
 
 /// Float encodings share coprocessor opcode space. Reserve the corresponding
 /// entries even when their operand decoder is still missing.
 pub(super) fn vfp_encoding(c: Ctx, w: u32) -> bool {
-    (w >> 28 != 15 && (c.mode == Mode::Arm || w >> 28 == 14) && allocated_vfp(c, VFP, w))
-        || allocated_vfp(c, VFP_V8, w)
+    (w >> 28 != 15 && (c.mode == Mode::Arm || w >> 28 == 14) && allocated_simd(c, VFP, w))
+        || allocated_simd(c, VFP_V8, w)
 }
 
 pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
@@ -224,15 +236,60 @@ fn conversion_operands(w: u32, q: bool) -> bool {
     }
 }
 
+include!("simd/allocation.rs");
+
+pub(super) fn arm_cps(c: Ctx, w: u32) -> bool {
+    crate::tablegen::traverse(
+        include_bytes!("simd/ARM32.bin"),
+        w,
+        |p| feature(c, p),
+        |_, r, _| (cps_recipe(r) && scalar_operands(c, w, r)).then_some(()),
+    )
+    .is_some()
+}
+
+fn allocated_scalar(c: Ctx, table: &[u8], w: u32) -> bool {
+    crate::tablegen::traverse(
+        table,
+        w,
+        |p| feature(c, p),
+        |_, recipe, _| scalar_operands(c, w, recipe).then_some(()),
+    )
+    .is_some()
+}
+
+pub(super) fn thumb16_allocated(c: Ctx, h: u32) -> bool {
+    [
+        &include_bytes!("simd/Thumb16.bin")[..],
+        include_bytes!("simd/Thumb216.bin"),
+        include_bytes!("simd/ThumbSBit16.bin"),
+    ]
+    .into_iter()
+    .any(|t| allocated_scalar(c, t, h))
+}
+
+/// Generic coprocessor and structure-transfer operand decoding has already
+/// run. Keep Unsupported for allocated leaves whose lowering is incomplete.
+pub(super) fn arm_allocated(c: Ctx, w: u32) -> bool {
+    allocated_scalar(c, include_bytes!("simd/ARM32.bin"), w)
+        || vfp_encoding(c, w)
+        || [
+            DATA,
+            DUP,
+            V8,
+            CRYPTO,
+            include_bytes!("simd/NEONLoadStore32.bin"),
+        ]
+        .into_iter()
+        .any(|t| allocated_simd(c, t, w))
+}
+
 /// Distinguish unallocated wide Thumb words from selected opcodes whose Rust
 /// operand lowering is still missing. Generic coprocessors have already been
 /// tried by the caller. The pinned feature set disables custom coprocessors.
 pub(super) fn thumb_allocated(c: Ctx, w: u32) -> bool {
-    let walk = |table: &[u8], word| {
-        crate::tablegen::traverse(table, word, |p| feature(c, p), |_, _, _| Some(())).is_some()
-    };
-    if walk(include_bytes!("simd/Thumb32.bin"), w)
-        || walk(include_bytes!("simd/Thumb232.bin"), w)
+    if allocated_scalar(c, include_bytes!("simd/Thumb32.bin"), w)
+        || allocated_scalar(c, include_bytes!("simd/Thumb232.bin"), w)
         || vfp_encoding(c, w)
     {
         return true;
@@ -247,20 +304,12 @@ pub(super) fn thumb_allocated(c: Ctx, w: u32) -> bool {
     {
         return true;
     }
-    let simd_word = |t: &[u8], word: u32| {
-        crate::tablegen::traverse(
-            t,
-            word,
-            |p| feature(c, p),
-            |_, r, _| tables::valid_simd_operands(r, word).then_some(()),
-        )
-        .is_some()
-    };
-    if w >> 28 == 14 && simd_word(DUP, w) {
+    if w >> 28 == 14 && allocated_simd(c, DUP, w) {
         return true;
     }
     if w >> 24 == 0xf9
-        && walk(
+        && allocated_simd(
+            c,
             include_bytes!("simd/NEONLoadStore32.bin"),
             (w & 0xf0ff_ffff) | 0x0400_0000,
         )
@@ -271,5 +320,7 @@ pub(super) fn thumb_allocated(c: Ctx, w: u32) -> bool {
         return false;
     }
     let n = (w & 0xf0ff_ffff) | ((w & 0x1000_0000) >> 4) | 0x1200_0000;
-    simd_word(DATA, n) || simd_word(CRYPTO, n) || simd_word(V8, w & 0xf3ff_ffff)
+    allocated_simd(c, DATA, n)
+        || allocated_simd(c, CRYPTO, n)
+        || allocated_simd(c, V8, w & 0xf3ff_ffff)
 }

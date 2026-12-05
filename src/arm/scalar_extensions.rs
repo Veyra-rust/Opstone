@@ -52,10 +52,12 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>>
     let candidate = if t {
         matches!(
             w >> 20,
-            0xe84 | 0xe85 | 0xe8c | 0xe8d | 0xea4 | 0xea5 | 0xf7f
+            0xe84 | 0xe85 | 0xe8c | 0xe8d | 0xea4 | 0xea5 | 0xf7e | 0xf7f
         ) || w >> 16 == 0xf3de
     } else {
-        w >> 28 != 15 && (w & 0x0f00_00f0 == 0x0100_0090 || w & 0x0ff0_00f0 == 0x0160_0070)
+        w >> 28 != 15
+            && (w & 0x0f00_00f0 == 0x0100_0090
+                || matches!(w & 0x0ff0_00f0, 0x0160_0070 | 0x0140_0070))
     };
     if !candidate {
         return None;
@@ -85,6 +87,20 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>>
         if w & (1 << 20) != 0 {
             i.flags(true);
         }
+        return Some(Ok(i));
+    }
+    if id == Id::HVC {
+        let value = if t {
+            ((w >> 4) & 0xf000) | (w & 0xfff)
+        } else {
+            ((w >> 4) & 0xfff0) | (w & 15)
+        };
+        let mut i = Ctx { cc: None, ..c }.instruction(
+            id,
+            if t { "hvc.w" } else { "hvc" },
+            vec![imm(value)],
+        );
+        i.flow = Flow::Call;
         return Some(Ok(i));
     }
     if id == Id::SMC {

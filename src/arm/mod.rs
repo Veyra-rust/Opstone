@@ -11,6 +11,7 @@ mod security;
 mod simd;
 mod simd_immediate;
 mod simd_memory;
+mod softfail;
 mod system;
 mod thumb;
 mod thumb2;
@@ -223,7 +224,7 @@ impl Instruction {
                         out.write_char('#')?;
                         number(out, n as u64 & mask)?;
                     } else if self.decimal_immediates && i + 2 >= self.operands.len() {
-                        write!(out, "#{n}")?;
+                        write!(out, "#{}", n as u32)?;
                     } else {
                         imm_text(out, n)?;
                     }
@@ -791,7 +792,12 @@ impl Arm {
                     v8: self.v8,
                     cc: (cc < 14).then_some(cc),
                 };
-                a32::decode(ctx, w)
+                match a32::decode(ctx, w).or_else(|e| softfail::retry(ctx, w, None, e)) {
+                    Err(DecodeError::Unsupported { .. }) if !simd::arm_allocated(ctx, w) => {
+                        Err(ctx.invalid())
+                    }
+                    result => result,
+                }
             }
             Mode::Thumb => {
                 if bytes.len() < 2 {
@@ -817,10 +823,10 @@ impl Arm {
                     let second = u32::from(self.half(bytes, 2));
                     let w = (h << 16) | second;
                     let vector_slot = (it == 0 && vpt != 0).then_some((vpt & 3) as u8);
-                    match thumb2::decode(ctx, h, second, vector_slot) {
-                        Err(DecodeError::Unsupported { .. })
-                            if ctx.mclass && !simd::thumb_allocated(ctx, w) =>
-                        {
+                    match thumb2::decode(ctx, h, second, vector_slot)
+                        .or_else(|e| softfail::retry(ctx, w, vector_slot, e))
+                    {
+                        Err(DecodeError::Unsupported { .. }) if !simd::thumb_allocated(ctx, w) => {
                             Err(ctx.invalid())
                         }
                         result => result,
@@ -943,7 +949,7 @@ fn block(
     let mut i = c.instruction(id, name, ops);
     i.writeback = wb;
     i.base_bang = wb && !stack;
-    if stack {
+    if stack && (c.mode == Mode::Thumb || c.cc.is_none()) {
         i.read(R::SP);
         i.write(R::SP);
     }

@@ -5,23 +5,14 @@ fn named(c: Ctx, id: Id, operands: Vec<Operand>) -> Instruction {
     c.instruction(id, id.name().expect("named scalar instruction"), operands)
 }
 
-fn bitfield(
-    c: Ctx,
-    id: Id,
-    rd: u32,
-    rn: u32,
-    lsb: u32,
-    msb_or_width: u32,
-) -> Result<Instruction, DecodeError> {
+fn bitfield(c: Ctx, id: Id, rd: u32, rn: u32, lsb: u32, msb_or_width: u32) -> Instruction {
     let insert = matches!(id, Id::BFI | Id::BFC);
+    let lsb = if insert { lsb.min(msb_or_width) } else { lsb };
     let width = if insert {
-        msb_or_width.checked_sub(lsb).ok_or_else(|| c.invalid())? + 1
+        msb_or_width - lsb + 1
     } else {
         msb_or_width + 1
     };
-    if lsb + width > 32 {
-        return Err(c.invalid());
-    }
     let mut ops = vec![reg(rd, if insert { RW } else { WR })];
     if id != Id::BFC {
         ops.push(reg(rn, RD));
@@ -29,7 +20,7 @@ fn bitfield(
     ops.extend([imm(lsb), imm(width)]);
     let mut i = named(c, id, ops);
     i.writeback = insert;
-    Ok(i)
+    i
 }
 fn extend(c: Ctx, kind: u32, rd: u32, rn: u32, rm: u32, rot: u32) -> Option<Instruction> {
     let (base, acc) = match kind {
@@ -71,7 +62,7 @@ pub(super) fn a32(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
             } else {
                 Id::BFI
             };
-            return Some(bitfield(c, id, rd, rm, (w >> 7) & 31, (w >> 16) & 31));
+            bitfield(c, id, rd, rm, (w >> 7) & 31, (w >> 16) & 31)
         }
         _ if w & 0x0f9f_0f70 == 0x069f_0f30 => {
             let id = match ((w >> 21) & 3, (w >> 7) & 1) {
@@ -118,14 +109,7 @@ pub(super) fn thumb(c: Ctx, a: u32, b: u32) -> Option<Result<Instruction, Decode
                 _ if rn == 15 => Id::BFC,
                 _ => Id::BFI,
             };
-            return Some(bitfield(
-                c,
-                id,
-                rd,
-                rn,
-                ((b >> 10) & 28) | ((b >> 6) & 3),
-                b & 31,
-            ));
+            bitfield(c, id, rd, rn, ((b >> 10) & 28) | ((b >> 6) & 3), b & 31)
         }
         0xfa90 | 0xfab0 if b & 0xf0c0 == 0xf080 && rn == rm => {
             let id = if a & 0x20 != 0 {

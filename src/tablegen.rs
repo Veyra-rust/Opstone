@@ -45,12 +45,26 @@ pub(crate) fn traverse<T>(
     feature: impl Fn(u32) -> bool,
     operands: impl Fn(u16, usize, bool) -> Option<T>,
 ) -> Option<T> {
+    traverse_reserved_bits(table, word, feature, |op, recipe, bits| {
+        operands(op, recipe, bits != 0)
+    })
+}
+
+/// Reports bits that deviate from this decoder leaf's SoftFail masks.
+/// Callers that lower equivalent encodings may use this to recover the
+/// specified values of reserved fields after identifying the same opcode.
+pub(crate) fn traverse_reserved_bits<T>(
+    table: &[u8],
+    word: u32,
+    feature: impl Fn(u32) -> bool,
+    operands: impl Fn(u16, usize, u32) -> Option<T>,
+) -> Option<T> {
     let mut cursor = Cursor {
         code: table,
         pos: 0,
     };
     let mut field = 0;
-    let mut soft_fail = false;
+    let mut soft_fail = 0;
     loop {
         match cursor.byte() {
             1 => field = cursor.extract(word),
@@ -75,12 +89,12 @@ pub(crate) fn traverse<T>(
                     return result;
                 }
                 cursor.skip_if(true);
-                soft_fail = false;
+                soft_fail = 0;
             }
             7 => {
                 let positive = cursor.uleb();
                 let negative = cursor.uleb();
-                soft_fail |= word & positive != 0 || !word & negative != 0;
+                soft_fail |= (word & positive) | (!word & negative);
             }
             8 => return None,
             _ => unreachable!("invalid generated decoder operation"),

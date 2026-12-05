@@ -32,8 +32,28 @@ python3 tools/modes/check_thumb_mve.py --general target/arm-fixture-check
 
 The comparison outputs include `cases.jsonl`, `mismatches.jsonl` and `summary.json` in the selected output directory. Regenerate the pinned Arm operand and dispatch tables with `python3 tools/gen_arm_simd.py /Volumes/owc/capstone`. Repeating the generator yielded identical files. [Attribution and licenses](../NOTICE)
 
-## Remaining coverage outside the fixtures
+## Held-out and noncanonical encodings
 
-The independent seeded corpus contains 4,096 four-byte windows per mode. Opstone decoded **3,402 of 3,558** accepted A32 windows and **3,861 of 3,878** accepted Thumb windows. All jointly decoded texts matched. The 35 A32 direct BLX register-set differences were the only field differences on jointly decoded records.
+Two deterministic samples at PC 0x1000 or later exercised separate A32 and Thumb address spaces. Every accepted word decoded to the same public ID, size, operands and text. Every rejected word produced `DecodeError::Invalid`. The only structured differences were the existing A32 direct BLX register-access policy described above.
 
-The remaining accepted words include noncanonical scalar test/compare, bitfield, data-processing and memory-transfer encodings. For the rejected words, 486 A32 windows and 174 Thumb windows returned `Unsupported` instead of `Invalid`. No rejected reference word in this sample produced a native instruction. These counts describe the measured instruction windows and leave broader allocation and soft-fail coverage open.
+| Seed and selection | Windows | Accepted | Rejected | Exact including register access |
+|---|---:|---:|---:|---:|
+| 0x672, unrestricted A32 | 4,096 | 3,558 | 538 | 4,061 |
+| 0x672, mixed-width Thumb | 4,096 | 3,878 | 218 | 4,096 |
+| 0xa39d, unrestricted A32 | 16,384 | 14,182 | 2,202 | 16,243 |
+| 0xa39d, wide-only Thumb | 16,384 | 9,855 | 6,529 | 16,384 |
+
+An additional 13,930 generated cases matched across every field, including 2,285 rejected words. The controls vary reserved destination bits in test/compare, register-offset memory, all bitfield positions and widths, shift-register operands, HVC immediates and adjacent invalid encodings. The exhaustive narrow Thumb check compares ID, size, text and explicit invalid status for all 59,392 narrow halfwords, of which 880 were invalid.
+
+Opstone retries a noncanonical scalar word only when its normalized fields select the same internal opcode and operand recipe in the pinned table, and lowering returns the expected public ID. The allocation check follows the reference's feature predicates and applicable operand checks before classifying a fallback as invalid. Allocated instructions without implemented operand lowering can still report `Unsupported`. The two samples leave most of each 32-bit encoding space unchecked. Independent instruction tests also leave sequences involving IT/VPT to the stream corpus above.
+
+```sh
+cargo test --locked --offline --test arm_softfail
+cargo build --release --locked --offline --example modes_probe
+python3 tools/modes/check_arm_softfail.py --strict
+python3 tools/modes/check_arm_wide.py
+python3 tools/modes/exhaustive-thumb16.py
+python3 tools/modes/differential.py --output target/arm-fixture-check
+```
+
+The wide-only comparison writes its per-field mismatches and counts to `target/arm-wide-sample/`. Its recorded differences comprise 141 direct BLX register sets. The new table-interpreter path also passed the AArch64 raw decoder sweep with 788,288 exact records, including 5,007 soft-fails.
