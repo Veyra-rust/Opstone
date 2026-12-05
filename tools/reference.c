@@ -228,7 +228,7 @@ typedef struct {
 
 /* Same phase boundary as cs_disasm_iter. The printer completes detail fields.
  */
-static bool decode(csh h, const uint8_t *bytes, uint64_t address,
+static bool decode(csh h, const uint8_t *bytes, size_t length, uint64_t address,
                    Snapshot *out) {
   cs_struct *state = (cs_struct *)(uintptr_t)h;
   MCInst_Init(&out->mc, state->arch);
@@ -237,7 +237,7 @@ static bool decode(csh h, const uint8_t *bytes, uint64_t address,
   out->mc.address = address;
   out->mc.csh = state;
   out->mc.flat_insn = &out->insn;
-  if (!state->disasm(h, bytes, 4, &out->mc, &out->insn.size, address,
+  if (!state->disasm(h, bytes, length, &out->mc, &out->insn.size, address,
                      state->getinsn_info))
     return false;
   state->insn_id(state, &out->insn, out->mc.Opcode);
@@ -253,7 +253,7 @@ static void raw_query(void) {
     Snapshot s = {0};
     if (apple > 1)
       fail("raw: expected Apple flag 0 or 1");
-    if (!decode(handles[apple], bytes, 0, &s)) {
+    if (!decode(handles[apple], bytes, 4, 0, &s)) {
       puts("-");
       continue;
     }
@@ -278,51 +278,120 @@ static uint64_t consume_access(csh h, cs_insn *insn) {
   uint8_t nr, nw;
   if (cs_regs_access(h, insn, read, &nr, write, &nw))
     fail("cs_regs_access failed");
-  return nr + nw + insn->detail->aarch64.op_count;
+  switch (((cs_struct *)(uintptr_t)h)->arch) {
+  case CS_ARCH_X86:
+    return nr + nw + insn->detail->x86.op_count;
+  case CS_ARCH_ARM:
+    return nr + nw + insn->detail->arm.op_count;
+  default:
+    return nr + nw + insn->detail->aarch64.op_count;
+  }
 }
 
 static uint64_t format(csh h, Snapshot *s) {
   cs_struct *state = (cs_struct *)(uintptr_t)h;
   SStream stream;
   SStream_Init(&stream);
+  SStream_opt_unum(&stream, state->imm_unsigned);
   state->printer(&s->mc, &stream, state->printer_info);
   SStream_trimls(&stream);
+  if (MCInst_getOpcodePub(&s->mc))
+    s->insn.id = MCInst_getOpcodePub(&s->mc);
+  if (state->post_printer)
+    state->post_printer(h, &s->insn, &stream, &s->mc);
   SStream_extract_mnem_opstr(&stream, s->insn.mnemonic,
                              sizeof(s->insn.mnemonic), s->insn.op_str,
                              sizeof(s->insn.op_str));
+  for (char *p = s->insn.mnemonic; *p; ++p) {
+    if (*p == '|')
+      *p = ' ';
+  }
   return strlen(s->insn.mnemonic) + strlen(s->insn.op_str) +
          consume_access(h, &s->insn);
 }
 
-static void bench(const char *path, unsigned repeats) {
+static csh benchmark_handle(const char *mode) {
+  if (!strcmp(mode, "a64"))
+    return make_handle(0);
+  cs_arch arch;
+  cs_mode flags;
+  if (!strcmp(mode, "arm") || !strcmp(mode, "thumb")) {
+    arch = CS_ARCH_ARM;
+    flags = !strcmp(mode, "arm") ? CS_MODE_ARM : CS_MODE_THUMB;
+  } else if (!strcmp(mode, "x32") || !strcmp(mode, "x64")) {
+    arch = CS_ARCH_X86;
+    flags = !strcmp(mode, "x32") ? CS_MODE_32 : CS_MODE_64;
+  } else {
+    fail("unknown benchmark mode");
+    return 0;
+  }
+  csh h;
+  if (cs_open(arch, flags, &h) || cs_option(h, CS_OPT_DETAIL, CS_OPT_ON))
+    fail("cannot open detail-enabled benchmark handle");
+  return h;
+}
+
+static void bench(const char *mode, const char *path, unsigned repeats) {
   FILE *f = fopen(path, "rb");
   if (!f || fseek(f, 0, SEEK_END))
     fail("opening corpus");
   long length = ftell(f);
-  if (length <= 0 || length % 4 || !repeats)
+  if (length <= 0 || !repeats)
     fail("invalid corpus or iterations");
   rewind(f);
-  size_t count = (size_t)length / 4;
   uint8_t *bytes = malloc(length);
-  Snapshot *decoded = calloc(count, sizeof(*decoded)),
-           *work = calloc(count, sizeof(*work));
-  if (!bytes || !decoded || !work ||
-      fread(bytes, 1, length, f) != (size_t)length)
+  if (!bytes || fread(bytes, 1, length, f) != (size_t)length)
     fail("reading corpus");
   fclose(f);
-  csh h = make_handle(0);
+  csh h = benchmark_handle(mode);
+  cs_insn *insn = cs_malloc(h);
+  if (!insn)
+    fail("cs_malloc failed");
+  const uint8_t *next = bytes;
+  size_t remaining = length, count = 0;
+  uint64_t addr = 0x1000;
+  while (cs_disasm_iter(h, &next, &remaining, &addr, insn))
+    ++count;
+  if (remaining)
+    fail("invalid benchmark instruction");
+  Snapshot *decoded = calloc(count, sizeof(*decoded)),
+           *work = calloc(count, sizeof(*work));
+  if (!decoded || !work)
+    fail("allocating benchmark snapshots");
+  next = bytes;
+  remaining = length;
+  addr = 0x1000;
+  csh oracle = benchmark_handle(mode);
+  for (size_t i = 0; i < count; ++i) {
+    Snapshot *s = &decoded[i];
+    if (!decode(h, next, remaining, addr, s) ||
+        !cs_disasm_iter(oracle, &next, &remaining, &addr, insn) ||
+        s->insn.size != insn->size)
+      fail("benchmark decode boundaries differ");
+    memcpy(s->insn.bytes, insn->bytes, insn->size);
+    Snapshot copy = *s;
+    copy.mc.flat_insn = &copy.insn;
+    copy.insn.detail = &copy.detail;
+    format(h, &copy);
+    if (strcmp(insn->mnemonic, copy.insn.mnemonic) ||
+        strcmp(insn->op_str, copy.insn.op_str) ||
+        consume_access(oracle, insn) != consume_access(h, &copy.insn))
+      fail("snapshot rendering differs from cs_disasm_iter");
+  }
+  cs_close(&oracle);
   uint64_t checksum = 0;
-  for (size_t i = 0; i < count; ++i)
-    if (!decode(h, bytes + i * 4, 0x1000 + i * 4, &decoded[i]))
-      fail("invalid benchmark word");
   double start = now();
   Snapshot scratch = {0};
-  for (unsigned round = 0; round < repeats; ++round)
-    for (size_t i = 0; i < count; ++i) {
-      if (!decode(h, bytes + i * 4, 0x1000 + i * 4, &scratch))
-        fail("invalid benchmark word");
+  for (unsigned round = 0; round < repeats; ++round) {
+    size_t offset = 0;
+    while (offset < (size_t)length) {
+      if (!decode(h, bytes + offset, (size_t)length - offset, 0x1000 + offset,
+                  &scratch))
+        fail("invalid benchmark instruction");
       checksum += scratch.mc.Opcode + scratch.mc.size;
+      offset += scratch.insn.size;
     }
+  }
   double decode_seconds = now() - start, format_seconds = 0;
   for (unsigned round = 0; round < repeats; ++round) {
     memcpy(work, decoded, count * sizeof(*decoded));
@@ -335,9 +404,6 @@ static void bench(const char *path, unsigned repeats) {
       checksum += format(h, &work[i]);
     format_seconds += now() - start;
   }
-  cs_insn *insn = cs_malloc(h);
-  if (!insn)
-    fail("cs_malloc failed");
   start = now();
   for (unsigned round = 0; round < repeats; ++round) {
     uint64_t addr = 0x1000;
@@ -371,9 +437,11 @@ int main(int argc, char **argv) {
   else if (argc == 4 && !strcmp(argv[1], "stream"))
     stream(argv[2], strtoull(argv[3], NULL, 16));
   else if (argc == 4 && !strcmp(argv[1], "bench"))
-    bench(argv[2], (unsigned)strtoul(argv[3], NULL, 10));
+    bench("a64", argv[2], (unsigned)strtoul(argv[3], NULL, 10));
+  else if (argc == 5 && !strcmp(argv[1], "bench"))
+    bench(argv[2], argv[3], (unsigned)strtoul(argv[4], NULL, 10));
   else
-    fail("usage: reference [raw | stream file address-hex | bench corpus.bin "
+    fail("usage: reference [raw | stream file address-hex | bench [mode] corpus.bin "
          "rounds]");
   return 0;
 }

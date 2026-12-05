@@ -3,7 +3,54 @@
 use std::{error::Error, fmt, iter::FusedIterator};
 
 pub mod aarch64;
+pub mod arm;
+mod tablegen;
+pub mod x86;
 pub use aarch64::{AArch64, Instruction};
+pub use arm::Arm;
+pub use x86::X86;
+
+/// Byte order of the encoded instruction stream.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Endian {
+    #[default]
+    Little,
+    Big,
+}
+
+/// Read and write roles of a structured operand.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Access(pub u8);
+impl Access {
+    pub const READ: Self = Self(1);
+    pub const WRITE: Self = Self(2);
+    pub const READ_WRITE: Self = Self(3);
+    pub fn reads(self) -> bool {
+        self.0 & 1 != 0
+    }
+    pub fn writes(self) -> bool {
+        self.0 & 2 != 0
+    }
+}
+
+/// Control flow after an instruction completes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Flow {
+    #[default]
+    Next,
+    Jump,
+    Conditional,
+    Call,
+    Return,
+    Stop,
+}
+
+/// State carried between consecutive instructions, including Thumb IT predicates.
+/// Start with a fresh state at an independent entry point.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct StreamState {
+    pub(crate) thumb_it: u8,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DecodeError {
@@ -46,6 +93,16 @@ pub trait InstructionSize {
 pub trait Backend {
     type Record: InstructionSize;
     fn decode_one(&self, bytes: &[u8], address: u64) -> Result<Self::Record, DecodeError>;
+    /// Decode the next instruction in a sequential stream. For stateful
+    /// instruction sets, the caller can save and restore this state at known boundaries.
+    fn decode_next(
+        &self,
+        bytes: &[u8],
+        address: u64,
+        _state: &mut StreamState,
+    ) -> Result<Self::Record, DecodeError> {
+        self.decode_one(bytes, address)
+    }
     fn instructions<'a>(&'a self, bytes: &'a [u8], address: u64) -> Instructions<'a, Self>
     where
         Self: Sized,
@@ -54,6 +111,7 @@ pub trait Backend {
             backend: self,
             bytes,
             address,
+            state: StreamState::default(),
         }
     }
 }
@@ -63,6 +121,7 @@ pub struct Instructions<'a, B> {
     backend: &'a B,
     bytes: &'a [u8],
     address: u64,
+    state: StreamState,
 }
 impl<B: Backend> Iterator for Instructions<'_, B> {
     type Item = Result<B::Record, DecodeError>;
@@ -70,7 +129,9 @@ impl<B: Backend> Iterator for Instructions<'_, B> {
         if self.bytes.is_empty() {
             return None;
         }
-        let result = self.backend.decode_one(self.bytes, self.address);
+        let result = self
+            .backend
+            .decode_next(self.bytes, self.address, &mut self.state);
         match &result {
             Ok(insn) if (1..=self.bytes.len()).contains(&insn.size()) => {
                 self.bytes = &self.bytes[insn.size()..];

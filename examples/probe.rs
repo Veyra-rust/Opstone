@@ -1,6 +1,6 @@
 //! Line-oriented differential oracle and separate in-process release benchmark.
 use opstone::aarch64::{Endian, Operand, OperandValue, Register};
-use opstone::{AArch64, Backend, DecodeError, Instruction};
+use opstone::{arm, x86, AArch64, Arm, Backend, DecodeError, Instruction, X86};
 use std::env;
 use std::error::Error;
 use std::fmt::Write as _;
@@ -186,18 +186,25 @@ fn query() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn render(buf: &mut String, insn: &Instruction) -> usize {
+fn render(buf: &mut String, insn: &impl std::fmt::Display) -> usize {
     buf.clear();
     write!(buf, "{insn}").unwrap();
     black_box(buf.as_bytes()).len()
 }
 
-fn bench(path: &str, rounds: usize) -> Result<(), Box<dyn Error>> {
+fn bench<B: Backend>(
+    path: &str,
+    rounds: usize,
+    arch: B,
+    counts: impl Fn(&B::Record) -> (usize, usize),
+) -> Result<(), Box<dyn Error>>
+where
+    B::Record: std::fmt::Display,
+{
     let bytes = std::fs::read(path)?;
-    if bytes.is_empty() || bytes.len() % 4 != 0 || rounds == 0 {
+    if bytes.is_empty() || rounds == 0 {
         return Err("invalid corpus or repeat count".into());
     }
-    let arch = AArch64::default();
     let decoded: Vec<_> = arch
         .instructions(&bytes, 0x1000)
         .collect::<Result<_, _>>()?;
@@ -207,7 +214,7 @@ fn bench(path: &str, rounds: usize) -> Result<(), Box<dyn Error>> {
     for _ in 0..rounds {
         for insn in arch.instructions(black_box(&bytes), 0x1000) {
             let insn = insn?;
-            checksum = checksum.wrapping_add(black_box(&insn).id.0 as usize + insn.operands.len());
+            checksum = checksum.wrapping_add(counts(black_box(&insn)).0);
         }
     }
     let decode = start.elapsed().as_secs_f64();
@@ -222,9 +229,7 @@ fn bench(path: &str, rounds: usize) -> Result<(), Box<dyn Error>> {
     for _ in 0..rounds {
         for insn in arch.instructions(black_box(&bytes), 0x1000) {
             let insn = insn?;
-            checksum = checksum.wrapping_add(
-                render(&mut text, &insn) + insn.registers_read.len() + insn.registers_written.len(),
-            );
+            checksum = checksum.wrapping_add(render(&mut text, &insn) + counts(&insn).1);
         }
     }
     let total = start.elapsed().as_secs_f64();
@@ -233,6 +238,28 @@ fn bench(path: &str, rounds: usize) -> Result<(), Box<dyn Error>> {
         decoded.len() * rounds
     );
     Ok(())
+}
+
+fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>> {
+    // Each backend produces its own typed record. All phases consume the same fields.
+    macro_rules! run {
+        ($arch:expr) => {
+            bench(path, rounds, $arch, |insn| {
+                (
+                    insn.id.0 as usize + insn.operands.len(),
+                    insn.registers_read.len() + insn.registers_written.len(),
+                )
+            })
+        };
+    }
+    match mode {
+        "a64" => run!(AArch64::default()),
+        "arm" => run!(Arm::new(arm::Mode::Arm, Endian::Little)),
+        "thumb" => run!(Arm::new(arm::Mode::Thumb, Endian::Little)),
+        "x32" => run!(X86::new(x86::Mode::X32)),
+        "x64" => run!(X86::new(x86::Mode::X64)),
+        _ => Err("unknown benchmark mode".into()),
+    }
 }
 
 fn stream(path: &str, address: &str) -> Result<(), Box<dyn Error>> {
@@ -253,7 +280,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [] => query(),
         [cmd, path, address] if cmd == "stream" => stream(path, address),
-        [cmd, path, rounds] if cmd == "bench" => bench(path, rounds.parse()?),
-        _ => Err("usage: probe [stream file address-hex | bench corpus.bin rounds]".into()),
+        [cmd, path, rounds] if cmd == "bench" => benchmark("a64", path, rounds.parse()?),
+        [cmd, mode, path, rounds] if cmd == "bench" => benchmark(mode, path, rounds.parse()?),
+        _ => Err("usage: probe [stream file address-hex | bench [mode] corpus.bin rounds]".into()),
     }
 }

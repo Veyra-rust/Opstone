@@ -12,6 +12,7 @@ from differential import fixtures, PIN, ROOT
 
 DRIVER = """
 mod decode;
+mod tablegen;
 use std::io::{self, BufRead, Write};
 fn main() -> io::Result<()> {
     let mut out = io::BufWriter::new(io::stdout().lock());
@@ -73,6 +74,7 @@ def check(ref, count, mutate):
         module = ROOT / "src/aarch64/decode"
         shutil.copyfile(module.with_suffix(".rs"), tmp / "decode.rs")
         shutil.copytree(module, tmp / "decode")
+        shutil.copyfile(ROOT / "src/tablegen.rs", tmp / "tablegen.rs")
         (tmp / "main.rs").write_text(DRIVER)
         probe = tmp / "raw_probe"
         subprocess.run(

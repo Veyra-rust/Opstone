@@ -1,12 +1,45 @@
 # Opstone
 
-Opstone decodes AArch64 instructions into owned Rust records. The crate builds offline using the checked-in tables. The runtime is safe Rust with zero Cargo dependencies.
+Opstone decodes AArch64, 32-bit and 64-bit x86, and 32-bit Arm instructions in ARM or Thumb state. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
 Add Opstone to a Rust project from GitHub.
 
 ```sh
 cargo add opstone --git https://github.com/speedyfriend433/Opstone.git
 ```
+
+## Selecting a backend
+
+| Input mode | Rust decoder |
+| --- | --- |
+| ARM64 or ARM64e | `AArch64::default()` for standard A64 encodings including pointer authentication. Set `apple_proprietary` for the optional Apple encodings. |
+| x86 | `X86::new(x86::Mode::X32)` |
+| x86-64 | `X86::new(x86::Mode::X64)` |
+| ARM32 | `Arm::new(arm::Mode::Arm, Endian::Little)` |
+| Thumb and Thumb-2 | `Arm::new(arm::Mode::Thumb, Endian::Little)` |
+
+```rust
+use opstone::{arm, x86, Arm, Backend, Endian, X86};
+
+let bytes = [0x48, 0x90, 0xc3];
+let x32 = X86::new(x86::Mode::X32).decode_one(&bytes, 0x1000)?;
+let x64 = X86::new(x86::Mode::X64).decode_one(&bytes, 0x1000)?;
+assert_eq!((x32.mnemonic(), x32.size), ("dec", 1));
+assert_eq!((x64.mnemonic(), x64.size), ("nop", 2));
+
+let thumb = Arm::new(arm::Mode::Thumb, Endian::Little);
+let code = [0x0c, 0xbf, 0x01, 0x20, 0x02, 0x20];
+let records = thumb.instructions(&code, 0x2000).collect::<Result<Vec<_>, _>>()?;
+assert_eq!(records[1].mnemonic(), "moveq");
+assert_eq!(records[2].mnemonic(), "movne");
+# Ok::<(), opstone::DecodeError>(())
+```
+
+`Backend::instructions` advances by the decoded byte size and stops at the first error. Each iterator starts with a fresh Thumb IT state. For manual sequential decoding, pass the same `StreamState` to `decode_next`. When entering in the middle of an IT block, restore state saved at that boundary or replay from the IT instruction. An isolated `decode_one` starts with no incoming predicate. Select `Endian::Big` for big-endian ARM or Thumb instruction bytes. Each backend provides `Display` and `write_operands` for text rendering.
+
+The new backends expose public instruction and register IDs from the pinned Capstone revision. Veyra's legacy decoder uses Capstone 5, whose ID numbers and some spellings differ. Adapters can use Opstone's named constants, structured operands, flow and target fields. Veyra can use the native x86 backends for Intel-syntax decoding. For general ARM32 and Thumb-2 inputs, keep the existing fallback for unverified families, including cases where both engines decode an instruction and disagree on its fields. [Multi-mode verification](docs/multimode-results.md)
+
+## AArch64 API
 
 ```rust
 use opstone::{AArch64, Backend};
@@ -27,7 +60,7 @@ fn main() -> Result<(), opstone::DecodeError> {
 
 `engine.instructions(&bytes, address)` yields a result for each instruction. Addresses wrap at 64 bits. An empty slice ends iteration normally. A short trailing word or invalid encoding yields one error at the failing address and ends iteration. `decode_one` distinguishes truncated input, invalid encodings, and recognized instructions with unsupported lowering. It returns architecturally suspect encodings accepted by the reference with the `soft_fail` flag.
 
-Each record includes the encoded word, byte size, address, canonical and alias IDs, ordered operands and their access modes, register reads and writes, writeback, post-index mode, condition code and flag updates. Memory operands retain signed displacements. PC-relative operands carry target addresses as the reference's signed 64-bit immediate bit pattern. Interpret those bits as `u64` for an address. The default byte order is little endian. The options on `AArch64` select big endian, Apple proprietary encodings, real instruction operands, relative branch text and syntax variants.
+Each AArch64 record includes the encoded word, byte size, address, canonical and alias IDs, ordered operands and their access modes, register reads and writes, writeback, post-index mode, condition code and flag updates. Memory operands retain signed displacements. PC-relative operands carry target addresses as the reference's signed 64-bit immediate bit pattern. Interpret those bits as `u64` for an address. The default byte order is little endian. The options on `AArch64` select big endian, Apple proprietary encodings, real instruction operands, relative branch text and syntax variants.
 
 Use `Display` for a complete instruction or `write_operands` to append operand text to an existing buffer. Decoding builds typed values and a display recipe for the original encoding. Rendering happens on request. The JSON-lines probe shows how to serialize the structured record and render its text independently. [Probe source](examples/probe.rs)
 
@@ -74,11 +107,18 @@ The compatibility target is the full-detail AArch64 backend at the recorded comm
 
 The Rust API uses owned values, optional fields and typed decode errors. It preserves numeric operand and instruction identifiers wherever a public ID exists. A real-operand record can include the reference's empty operand slot (`OperandValue::Invalid`), or an alias-specific register access in addition to the encoded operands. Instruction-group enumeration, skip-data callbacks and the Capstone C ABI are outside this milestone. The tests compare the record fields listed in the verification procedure.
 
-## Reuse for another architecture
+## Backend implementation
 
-The `Backend` and `InstructionSize` traits, address-aware iterator and error model can serve a variable-width backend. A new backend chooses its record and reports each instruction's size. The tests exercise termination on failure and address wraparound. The oracle protocol, per-field comparison and benchmark driver can be reused with an architecture-specific record adapter and corpus.
+The three backends share the iterator, typed errors and output interfaces. Both Arm backends use the same interpreter for LLVM disassembler table bytecode. x86 selects an opcode using prefix attributes, opcode maps and ModR/M decisions, then decodes operands and applies the Intel writer recipe. The AArch32 backend decodes ARM, 16-bit Thumb and 32-bit Thumb forms and tracks IT state per stream.
 
-An architecture with LLVM TableGen input can use the same approach to decision tables and typed formatter recipes. Its public IDs, feature predicates, operand decoders, register classes, alias precedence and detail rules need their own generator inputs and tests. The AArch64 fixture results specifically depend on treating display operands and real operands as distinct views.
+Rebuild the x86 and AArch32 tables from pinned Git objects with the commands below. The generators read public headers, opcode and register mappings, disassembler tables, and assembly printer or operand descriptions. Generation uses Python 3 and a C compiler. The library uses only Rust at build and run time.
+
+```sh
+python3 tools/gen_mode_ids.py /Volumes/owc/capstone
+python3 tools/gen_x86_lookup.py /Volumes/owc/capstone
+python3 tools/gen_x86_operands.py /Volumes/owc/capstone
+python3 tools/gen_arm_simd.py /Volumes/owc/capstone
+```
 
 ## License
 

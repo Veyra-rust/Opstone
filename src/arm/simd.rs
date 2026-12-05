@@ -1,0 +1,151 @@
+//! Generated register and immediate forms of Advanced SIMD and crypto instructions.
+use super::*;
+mod tables;
+
+#[derive(Clone, Copy)]
+enum Kind {
+    DReg,
+    SReg,
+    MveQ,
+    Right(u8),
+    QReg,
+    Gpr,
+    Immediate,
+    Zero,
+}
+
+struct Spec {
+    id: Id,
+    mnemonic: &'static str,
+    ops: &'static [(Kind, u8, Access, u8)],
+    read: &'static [R],
+    written: &'static [R],
+    writeback: bool,
+}
+
+const FEATURES: &[u8] = include_bytes!("simd/features.bin");
+const DATA: &[u8] = include_bytes!("simd/NEONData32.bin");
+const DUP: &[u8] = include_bytes!("simd/NEONDup32.bin");
+const V8: &[u8] = include_bytes!("simd/v8NEON32.bin");
+const CRYPTO: &[u8] = include_bytes!("simd/v8Crypto32.bin");
+
+fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instruction> {
+    let key = (opcode, recipe as u16);
+    let row = tables::ROWS
+        .binary_search_by_key(&key, |r| (r.0, r.1))
+        .ok()?;
+    let spec = &tables::SPECS[usize::from(tables::ROWS[row].2)];
+    let mut ops = Vec::with_capacity(spec.ops.len());
+    for &(kind, index, access, lane) in spec.ops {
+        let n = tables::field(w, index);
+        let value = match kind {
+            Kind::MveQ if n <= 7 => OperandValue::Register(R(R::Q0.0 + n as u16)),
+            Kind::MveQ => return None,
+            Kind::Right(width) => OperandValue::Immediate(i64::from(width) - i64::from(n)),
+            Kind::SReg => OperandValue::Register(R(R::S0.0 + n as u16)),
+            Kind::DReg => OperandValue::Register(R(R::D0.0 + n as u16)),
+            Kind::QReg if n & 1 == 0 => OperandValue::Register(R(R::Q0.0 + (n / 2) as u16)),
+            Kind::QReg => return None,
+            Kind::Gpr => OperandValue::Register(gpr(n)),
+            Kind::Immediate => OperandValue::Immediate(i64::from(n)),
+            Kind::Zero => OperandValue::Immediate(0),
+        };
+        let value = match value {
+            OperandValue::Register(reg) if lane != 255 => OperandValue::VectorElement {
+                reg,
+                lane: tables::field(w, lane) as u8,
+            },
+            v => v,
+        };
+        ops.push(Operand {
+            value,
+            access,
+            shift: None,
+        });
+    }
+    let mut i = c.instruction(spec.id, spec.mnemonic, ops);
+    i.writeback = spec.writeback;
+    for &r in spec.read {
+        i.read(r);
+    }
+    for &r in spec.written {
+        i.write(r);
+    }
+    Some(i)
+}
+
+const VFP: &[u8] = include_bytes!("simd/VFP32.bin");
+const VFP_V8: &[u8] = include_bytes!("simd/VFPV832.bin");
+
+fn feature(c: Ctx, index: u32) -> bool {
+    let mode = usize::from(c.mode == Mode::Thumb)
+        | (usize::from(c.mclass) << 1)
+        | (usize::from(c.v8) << 2);
+    FEATURES[index as usize] & (1 << mode) != 0
+}
+
+/// Float encodings share coprocessor opcode space. Reserve the corresponding
+/// table entries even when their operand decoder is still missing.
+pub(super) fn vfp_encoding(c: Ctx, w: u32) -> bool {
+    let matches = |t| {
+        crate::tablegen::traverse(
+            t,
+            w,
+            |p| feature(c, p),
+            |_, recipe, _| tables::valid_vfp_qregs(recipe, w).then_some(()),
+        )
+        .is_some()
+    };
+    (w >> 28 != 15 && (c.mode == Mode::Arm || w >> 28 == 14) && matches(VFP)) || matches(VFP_V8)
+}
+
+pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
+    let thumb = c.mode == Mode::Thumb;
+    let walk = |t: &[u8], word| {
+        crate::tablegen::traverse(
+            t,
+            word,
+            |p| feature(c, p),
+            |op, recipe, _| record(c, word, op, recipe),
+        )
+    };
+    if let Some(i) = walk(VFP_V8, w) {
+        return Some(i);
+    }
+    if thumb {
+        if w >> 28 == 14 {
+            if let Some(i) = walk(DUP, w) {
+                return Some(i);
+            }
+        }
+        if (w >> 24) & 15 != 15 {
+            return None;
+        }
+        let neon = (w & 0xf0ff_ffff) | ((w & 0x1000_0000) >> 4) | 0x1200_0000;
+        walk(DATA, neon)
+            .or_else(|| walk(CRYPTO, neon))
+            .or_else(|| walk(V8, w & 0xf3ff_ffff))
+    } else {
+        walk(DATA, w)
+            .or_else(|| walk(DUP, w))
+            .or_else(|| walk(V8, w))
+            .or_else(|| walk(CRYPTO, w))
+    }
+}
+
+/// MVE has priority over overlapping Thumb-2 and Advanced SIMD encodings.
+pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
+    crate::tablegen::traverse(
+        include_bytes!("simd/MVE32.bin"),
+        w,
+        |p| feature(c, p),
+        |op, recipe, _| {
+            if !tables::valid_mve_regs(recipe, w) {
+                return None;
+            }
+            Some(
+                record(c, w, op, recipe).ok_or_else(|| c.unsupported("M-profile Vector Extension")),
+            )
+        },
+    )
+}

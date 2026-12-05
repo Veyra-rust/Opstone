@@ -1,10 +1,15 @@
-Opstone AArch64 third-party notices
+Opstone third-party notices
 
 Original Opstone code is licensed under BSD-3-Clause. See LICENSE.
 
 This crate contains tables derived from capstone-engine/capstone, commit
 3fac3cfada378a610c23c39cc027df449c27f5be, and Rust adaptations of its
-AArch64 disassembler, addressing modes, printer, alias and metadata logic.
+AArch64, ARM/Thumb and x86 disassembler, addressing, printer and metadata logic.
+The x86 opcode maps, operand recipes, register sets, instruction IDs and
+Intel printing templates derive from Capstone's x86 backend. ARM register
+and instruction IDs, Advanced SIMD tables, feature predicates, operand
+schemas and addressing rules derive from its ARM backend. Opstone executes
+the converted data with native Rust decoders and formatters.
 The generators convert upstream TableGen output into Rust data and recipes.
 The instruction iterator, structured API and Rust formatting interface were
 written for Opstone. The reference and benchmark programs are development tools.
@@ -16,12 +21,15 @@ AArch64 sources credit Nguyen Anh Quynh, Rot127 <unisono@quyllur.org>,
 Dang Hoang Vu and the Capstone contributors. The Capstone BSD three-clause
 notice, conditions and disclaimer are reproduced in licenses/Capstone.txt.
 
-The translated LLVM AArch64 sources identify the LLVM Project and carry
+The translated LLVM AArch64 and ARM sources identify the LLVM Project and carry
 SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception. Opstone has modified
 these materials as described above. licenses/LLVM.txt reproduces the LLVM
 license and exceptions. The pinned Capstone distribution also carries the
 University of Illinois/NCSA LLVM release license, copyright (c) 2003-2013
 University of Illinois at Urbana-Champaign, reproduced in licenses/LLVM-NCSA.txt.
+The x86 disassembler includes material from LLVM under that license. The
+Capstone x86 sources credit Nguyen Anh Quynh. ARM sources also credit
+Rot127 and the LLVM and Capstone contributors.
 
 Keep the applicable copyright notices, conditions, disclaimers, attribution
 and modification notices in source redistributions. Include this notice and
@@ -33,3 +41,8 @@ The fixture runners read Capstone's YAML and legacy test files from the
 pinned checkout. The checkout retains the original test files and their
 notices. The benchmark workload source and its compiled instruction bytes
 are provided in tests/reference.
+
+The development-only Veyra integration check includes short excerpts of
+Veyra's manifest and decoder selection code to apply the adapter to its
+pinned test checkout. These excerpts are under the MIT license reproduced
+in tools/modes/veyra/LICENSE. Veyra is not part of the Opstone library.

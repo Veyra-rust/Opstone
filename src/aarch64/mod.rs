@@ -4,16 +4,11 @@ mod decode;
 mod detail;
 mod metadata;
 mod writer;
+pub use crate::{Access, Endian};
 use crate::{Backend, DecodeError, InstructionSize};
 use std::fmt;
 use writer::Layout;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Endian {
-    #[default]
-    Little,
-    Big,
-}
 /// Default syntax and alias operands match a detail-enabled Capstone handle.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AArch64 {
@@ -34,19 +29,6 @@ include!("data/ids.inc.rs");
 impl Register {
     pub fn name(self) -> Option<&'static str> {
         writer::register_name(self.0).filter(|name| !name.is_empty())
-    }
-}
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Access(pub u8);
-impl Access {
-    pub const READ: Self = Self(1);
-    pub const WRITE: Self = Self(2);
-    pub const READ_WRITE: Self = Self(3);
-    pub fn reads(self) -> bool {
-        self.0 & 1 != 0
-    }
-    pub fn writes(self) -> bool {
-        self.0 & 2 != 0
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
