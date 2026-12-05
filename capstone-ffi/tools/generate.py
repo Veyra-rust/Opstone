@@ -25,7 +25,7 @@ raw = "\n".join(line for line in raw.splitlines() if not line.startswith("pub co
 lib=work/"reference"/("libcapstone.dylib" if sys.platform=="darwin" else "libcapstone.so")
 cs=c.CDLL(str(lib))
 lines=["// Generated from the pinned Capstone 5.0.9 public name APIs.", "use std::ffi::CStr;"]
-for arch, index, mode in [("ARM",0,0),("ARM64",1,0),("X86",3,8),("EVM",11,0),("MOS",12,2)]:
+for arch, index, mode in [("ARM",0,0),("ARM64",1,0),("X86",3,8),("EVM",11,0),("MOS",12,2),("WASM",13,0)]:
     h=c.c_size_t()
     assert cs.cs_open(index,mode,c.byref(h))==0
     for kind, maximum in [("reg",512),("insn",4096),("group",256)]:

@@ -20,6 +20,8 @@ Its MOS65XX backend credits Sebastian Macke (2018). Opstone adapted the
 address, operand, register-effect and formatting logic to native Rust.
 The EVM opcode names, stack effects, fee schedule and groups derive from
 the same release. Its EVM backend credits Nguyen Anh Quynh (2018).
+The WebAssembly opcode names, allocation and operand/group conventions derive
+from the same release. Its WebAssembly backend credits Spike and xwings (2019).
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

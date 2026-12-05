@@ -25,8 +25,9 @@ jobs:
         run: sh capstone-ffi/tools/prepare-reference.sh target/capstone-git
       - name: Build Opstone's static and shared libraries offline
         run: cargo build --release --offline --locked --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
-      - name: Check regenerated EVM and MOS65XX tables
+      - name: Check regenerated stable opcode tables
         run: |
+          python3 tools/stable/gen_wasm.py target/capstone-git --check
           python3 tools/stable/gen_evm.py target/capstone-git --check
           python3 tools/stable/gen_mos65xx.py target/capstone-git --check
       - name: Check ABI layouts and run the original binary
@@ -35,12 +36,14 @@ jobs:
           python3 capstone-ffi/tools/loader.py
       - name: Compare original C clients and Python binding records
         run: |
+          python3 capstone-ffi/tools/binding_clients.py
           python3 capstone-ffi/tools/clients.py
           python3 capstone-ffi/tools/differential.py
-      - name: Require exact MOS65XX and EVM records
+      - name: Require exact MOS65XX, EVM and WebAssembly corpus records
         run: |
           python3 capstone-ffi/tools/check_mos65xx.py
           python3 capstone-ffi/tools/check_evm.py
+          python3 capstone-ffi/tools/check_wasm.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,5 +55,7 @@ jobs:
             target/stable-abi/differential/mismatches.jsonl
             target/stable-abi/mos65xx/summary.json
             target/stable-abi/mos65xx/mismatches.jsonl
+            target/stable-abi/wasm/summary.json
+            target/stable-abi/wasm/mismatches.jsonl
             target/stable-abi/evm/summary.json
             target/stable-abi/evm/mismatches.jsonl

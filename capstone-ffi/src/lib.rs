@@ -8,6 +8,7 @@ mod evm;
 mod mos;
 mod names;
 mod translate;
+mod wasm;
 use bindings::*;
 use opstone::StreamState;
 use std::{
@@ -211,6 +212,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
     };
     let mut cfg = lock(&h.config);
     let result = match option {
+        1 | 3 if cfg.arch == 13 => OPTION,
         1 if matches!(cfg.arch, 0 | 1 | 11)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
@@ -575,6 +577,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             1 => d.arm64.op_count,
             11 => 0,
             12 => d.mos65xx.op_count,
+            13 => d.wasm.op_count,
             _ => d.x86.op_count,
         };
         for i in 0..usize::from(len) {
@@ -582,6 +585,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 0 => d.arm.operands.get(i).map(|o| o.type_),
                 1 => d.arm64.operands.get(i).map(|o| o.type_),
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
+                13 => d.wasm.operands.get(i).map(|o| o.type_),
                 _ => d.x86.operands.get(i).map(|o| o.type_),
             };
             if t == Some(kind) {

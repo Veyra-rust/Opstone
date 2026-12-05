@@ -253,6 +253,13 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         };
     }
     match mode {
+        "wasm" => bench(path, rounds, opstone::wasm::Wasm, |i| {
+            (usize::from(i.id.0) + i.operands.len(), 0)
+        }),
+        "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),
+        "evm" => bench(path, rounds, opstone::evm::Evm, |i| {
+            (usize::from(i.id.0) + usize::from(i.push_immediate().is_some()), 0)
+        }),
         "a64" => run!(AArch64::default()),
         "arm" => run!(Arm::new(arm::Mode::Arm, Endian::Little)),
         "thumb" => run!(Arm::new(arm::Mode::Thumb, Endian::Little)),

@@ -93,6 +93,7 @@ static ARM: Names = Names::new(ARM_INSN, ARM_REG, ARM_GROUP);
 static A64: Names = Names::new(ARM64_INSN, ARM64_REG, ARM64_GROUP);
 #[allow(dead_code)]
 pub(crate) static MOS: Names = Names::new(MOS_INSN, MOS_REG, MOS_GROUP);
+static WASM: Names = Names::new(WASM_INSN, WASM_REG, WASM_GROUP);
 static EVM: Names = Names::new(EVM_INSN, EVM_REG, EVM_GROUP);
 static X86: Names = Names::new(X86_INSN, X86_REG, X86_GROUP);
 pub fn names(arch: u32) -> Option<&'static Names> {
@@ -102,6 +103,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         3 => Some(&X86),
         11 => Some(&EVM),
         12 => Some(&MOS),
+        13 => Some(&WASM),
         _ => None,
     }
 }
@@ -110,7 +112,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         0 => mode & !(0x8000_0000 | 16 | 32 | 64) == 0,
         1 => mode & !0x8000_0000 == 0,
         3 => mode & !14 == 0,
-        11 => mode == 0,
+        11 | 13 => mode == 0,
         12 => mode & !0x6e == 0,
         _ => false,
     }
@@ -756,6 +758,7 @@ pub fn decode(
         3 => x86_stable::decode(bytes, pc, mode, syntax, unsigned),
         11 => crate::evm::decode(bytes, pc),
         12 => crate::mos::decode(bytes, pc, mode, syntax),
+        13 => crate::wasm::decode(bytes, pc),
         _ => None,
     }?;
     let table = match arch {

@@ -21,8 +21,8 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 10 | M680X | 6301, 6309, 6800/01/05/08/09, 6811, CPU12, HCS08 | Missing |
 | 11 | EVM | Default | Implemented |
 | 12 | MOS65XX | 6502, 65C02, W65C02, 65816 including long M/X | Implemented |
-| 13 | WebAssembly | Default | Missing |
-| 14 | BPF | Classic/extended, little/big endian | Missing |
+| 13 | WebAssembly | Default | Implemented. [Scope and verification](wasm.md) |
+| 14 | BPF | Classic/extended, little/big endian | Implemented |
 | 15 | RISC-V | RV32/64, compressed | Missing |
 | 16 | SuperH | SH2/2A/3/4/4A, DSP, FPU, big endian | Missing |
 | 17 | TriCore | 1.10/1.20/1.30/1.31/1.60/1.61/1.62 | Missing |
@@ -37,14 +37,14 @@ All 20 public `cs_*` functions are exported. The library implements version, sup
 
 | Stable option | Implemented behavior and limits |
 |---|---|
-| SYNTAX | Default, x86 Intel/AT&T/MASM, MOS65XX default/Motorola. Stable NOREGNAME remains incomplete. |
+| SYNTAX | Default, x86 Intel/AT&T/MASM, MOS65XX default/Motorola. ARM NOREGNAME uses r9 through r12 for the corresponding alias names. |
 | DETAIL | On/off. The Rust crate emits host-C-compatible architecture unions. Field and ordering differences appear in the differential report. |
 | MODE | Reconfiguration on an open supported architecture. Changing the mode resets stream state. |
 | MEM | Custom process-wide C allocators are missing. Rust owns decoded arrays and iterator slots, released with `cs_free`. |
 | SKIPDATA | Default stepping is one byte for x86, EVM and MOS, two for Thumb and four for ARM/ARM64. |
 | SKIPDATA_SETUP | Custom name, callback and user data. Bulk callbacks receive the entire input and offset. Iterator callbacks receive the remaining input and offset zero. A zero return stops decoding. A request larger than the remaining input stops decoding. Longer valid blocks advance by the full length and publish the first 24 bytes. Decoded EVM PUSH instructions publish the last 24 bytes. |
 | MNEMONIC | Custom per-instruction mnemonic and reset. |
-| UNSIGNED | AArch64 unsigned immediate option. Other architectures' unsigned rendering remains incomplete. |
+| UNSIGNED | Unsigned immediate rendering on AArch64, ARM integer immediates and x86. Option combinations remain under differential test. |
 | NO_BRANCH_OFFSET | The tag declares this option and accepts it as a no-op in its ARM dispatch. |
 
 The development API uses bit flags for syntax, aliases, explicit wide immediates, underlying instruction operands, compressed instruction detail and x86 operand order. Its `ONLY_OFFSET_BRANCH` and Xtensa `LITBASE` options also differ. The stable shim has its own `cs_option` dispatcher and stable constants. A separate Capstone 6 C ABI, custom allocator compatibility, Windows loader/CRT validation, 32-bit host layout validation and diet builds remain outstanding.
@@ -62,6 +62,8 @@ python3 capstone-ffi/tools/inventory.py
 python3 capstone-ffi/tools/loader.py
 python3 capstone-ffi/tools/clients.py
 python3 capstone-ffi/tools/differential.py
+python3 capstone-ffi/tools/binding_clients.py
+python3 capstone-ffi/tools/check_wasm.py
 python3 capstone-ffi/tools/check_mos65xx.py
 python3 capstone-ffi/tools/results.py
 ```

@@ -28,9 +28,17 @@ cases = [
     ("evm-basic", "test_basic", ("EVM",)),
     ("evm-iter", "test_iter", ("EVM",)),
     ("evm-detail", "test_evm", ()),
+    ("wasm-basic", "test_basic", ("WASM",)),
+    ("wasm-detail", "test_wasm", ()),
     ("mos-basic", "test_basic", ("MOS65XX",)),
     ("mos-iter", "test_iter", ("MOS65XX",)),
     ("mos-detail", "test_mos65xx", ()),
+    ("wasm-basic", "test_basic", ("WASM",)),
+    ("wasm-iter", "test_iter", ("WASM",)),
+    ("wasm-detail", "test_wasm", ()),
+    ("bpf-basic", "test_basic", ("BPF",)),
+    ("bpf-iter", "test_iter", ("BPF",)),
+    ("bpf-detail", "test_bpf", ()),
     ("controls", None, ()),
 ]
 p=argparse.ArgumentParser(description=__doc__)
@@ -58,5 +66,5 @@ for label, program, macros in cases:
                       added=sum(s.startswith("+") and not s.startswith("+++") for s in diff))
     print(label,truth[label])
 (out/"summary.json").write_text(json.dumps(truth,indent=2)+"\n")
-required={"mnemonic","controls"}
+required={"mnemonic","controls","wasm-basic","wasm-detail"}
 if any(not row["exact"] and (args.strict or k in required) for k,row in truth.items()):sys.exit(1)

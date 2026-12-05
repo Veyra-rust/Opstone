@@ -7,6 +7,7 @@ pub mod arm;
 pub mod evm;
 pub mod mos65xx;
 mod tablegen;
+pub mod wasm;
 pub mod x86;
 pub use aarch64::{AArch64, Instruction};
 pub use arm::Arm;

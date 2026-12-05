@@ -20,6 +20,9 @@ types={
     "cs_x86_op":"type:type_ reg:__bindgen_anon_1 size access avx_bcast avx_zero_opmask",
     "cs_x86_encoding":"modrm_offset disp_offset disp_size imm_offset imm_size",
     "x86_op_mem":"segment base index scale disp",
+    "cs_wasm":"op_count operands",
+    "cs_wasm_op":"type:type_ size brtable:__bindgen_anon_1",
+    "cs_wasm_brtable":"length address default_target",
     "cs_mos65xx":"am modifies_flags op_count operands",
     "cs_mos65xx_op":"type:type_ reg:__bindgen_anon_1",
 }
