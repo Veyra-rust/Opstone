@@ -20,12 +20,16 @@ def run(library, script):
     code = """import capstone, os, runpy, sys
 from pathlib import Path
 assert Path(capstone._cs._name).resolve().parent == Path(os.environ['LIBCAPSTONE_PATH']).resolve()
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
 runpy.run_path(sys.argv[1], run_name='__main__')"""
     return subprocess.check_output([sys.executable, "-c", code, str(script)], env=env)
 
 
-for arch in ("ppc", "systemz", "m68k", "tricore", "m680x", "mos65xx", "evm", "wasm", "xcore", "tms320c64x", "sparc", "mips", "bpf", "riscv"):
-    script = BINDINGS / "tests" / f"test_{arch}.py"
+for script in sorted((BINDINGS / "tests").glob("test_*.py")):
+    arch = script.stem.removeprefix("test_")
+    if arch == "sh":
+        # check_sh_binding.py compares both the original exception and the corrected client.
+        continue
     results = []
     for label, directory in (
         ("reference", WORK / "reference"),

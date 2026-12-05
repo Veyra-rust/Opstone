@@ -4,6 +4,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -13,7 +14,13 @@ work = root / "target/stable-abi"
 src = work / "upstream"
 out = work / "clients"
 out.mkdir(parents=True,exist_ok=True)
+profiles = tuple(sorted({macro for program in ("test_basic", "test_iter", "test_detail")
+                         for macro in re.findall(r"^#ifdef CAPSTONE_HAS_(\w+)",
+                            (src / "tests" / (program + ".c")).read_text(), re.M)}))
 cases = [
+    ("all-basic", "test_basic", profiles),
+    ("all-iter", "test_iter", profiles),
+    ("all-detail", "test_detail", profiles),
     ("mnemonic", "test_customized_mnem", ()),
     ("arm64-basic", "test_basic", ("ARM64",)),
     ("arm-basic", "test_basic", ("ARM",)),
