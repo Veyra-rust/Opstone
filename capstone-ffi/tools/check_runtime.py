@@ -14,7 +14,7 @@ p.add_argument("--reference", type=Path, default=WORK / "reference")
 args = p.parse_args()
 out = WORK / "runtime"
 out.mkdir(exist_ok=True)
-for client in ("runtime_options",):
+for client in ("runtime_options", "allocator_lifecycle"):
     binaries = []
     for engine, lib in (("reference", args.reference), ("rust", WORK / "rust/release")):
         exe = out / (client + "-" + engine)

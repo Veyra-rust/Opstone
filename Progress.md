@@ -67,6 +67,8 @@ The stable C adapter decoded all 12,836 upstream ARM64, ARM and x86 fixture rows
 
 The stable ARM adapter matched all 122,944 requests in the standard sweep and all 581,696 in the second run. Both runs compare public records through bulk and iterator APIs across 16 profile and byte-order combinations. The two runs share their focused inputs. [ARM and Thumb results](docs/arm-stable.md)
 
+A separate allocator probe matched 97 lifecycle observations across all 18 backends. It checks allocation sizes and order, checked failure paths and cache creation. Per-instruction temporary strings and changes to the process-wide allocator while handles are live remain under investigation. [Allocator behavior](docs/stable-allocator.md)
+
 The aggregate C API comparison matched 1,352,669 observations, including all 1,777 architecture and mode combinations accepted by the release and 898,825 name queries. Additional checks cover caller-owned iterator slots and Thumb predicates carried between bulk and iterator calls. [Public API inventory](docs/stable-public-inventory.md)
 
 The stable x86 sweep compared 120,826 cases across three modes and two syntaxes. Every status, ID, size and text field matched the ordinary 5.0.9 release build. The full record matched in 105,492 cases. The same C sources built with zero-initialized local variables matched all fields in every case. The native x86 suite again matched 290,608 of 290,608 records against the pinned Capstone 6 build. [Stable x86 results and compiler settings](docs/x86-stable.md)

@@ -12,6 +12,10 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
+#[path = "allocation_private.rs"]
+mod private;
+pub(super) use private::{bpf_input, module, Tables};
+
 type Alloc = unsafe extern "C" fn(usize) -> *mut c_void;
 type Calloc = unsafe extern "C" fn(usize, usize) -> *mut c_void;
 type Realloc = unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void;
@@ -166,7 +170,11 @@ impl Heap {
         self.block::<T>(1, Request::Uninitialized)
     }
     pub(super) fn handle(&self) -> Option<Block> {
-        self.block::<usize>(1, Request::Handle)
+        if self.0.is_some() {
+            self.block::<private::Handle>(1, Request::Handle)
+        } else {
+            self.block::<usize>(1, Request::Handle)
+        }
     }
 }
 
@@ -189,16 +197,17 @@ impl Drop for Block {
 }
 
 struct Allocation {
-    slots: Block,
+    // Release operand detail in instruction order before releasing the array.
     details: Vec<Option<Block>>,
+    slots: Block,
 }
 static BLOCKS: LazyLock<Mutex<HashMap<usize, Allocation>>> = LazyLock::new(Default::default);
 type Row = (cs_insn, Option<Box<cs_detail>>);
 impl Allocation {
-    fn append(&mut self, heap: Heap, (mut row, detail): Row) -> Option<()> {
+    fn append(&mut self, storage: Option<Block>, (mut row, detail): Row) -> Option<()> {
         self.details.try_reserve(1).ok()?;
         let block = if let Some(value) = detail {
-            let block = heap.block::<cs_detail>(1, Request::Uninitialized)?;
+            let block = storage?;
             row.detail = block.address as *mut cs_detail;
             unsafe {
                 row.detail.write(*value);
@@ -231,7 +240,12 @@ pub(super) fn allocate_slot(engine: &Engine, row: Row) -> *mut cs_insn {
             slots: engine.heap.block::<cs_insn>(1, Request::Uninitialized)?,
             details: Vec::new(),
         };
-        block.append(engine.heap, row)?;
+        let detail = if row.1.is_some() {
+            Some(engine.heap.block::<cs_detail>(1, Request::Uninitialized)?)
+        } else {
+            None
+        };
+        block.append(detail, row)?;
         Some(block.publish())
     })();
     result.unwrap_or_else(|| {
@@ -243,18 +257,38 @@ pub(super) fn allocate_slot(engine: &Engine, row: Row) -> *mut cs_insn {
 pub(super) fn allocate_bulk(
     engine: &Engine,
     count: usize,
-    rows: impl Iterator<Item = Row>,
-) -> (usize, *mut cs_insn) {
+    has_detail: bool,
+    size: usize,
+    mut decode: impl FnMut(
+        usize,
+        &mut Option<Block>,
+    ) -> Option<(cs_insn, Option<Box<cs_detail>>, usize)>,
+) -> Option<(usize, *mut cs_insn)> {
     // Upstream starts with 32 records unless the client requests fewer.
     let mut chunk = if count == 0 { 32 } else { count.min(32) };
     let mut capacity = chunk;
+    let Some(slots) = engine.heap.block::<cs_insn>(capacity, Request::RowArray) else {
+        engine.err.store(1, std::sync::atomic::Ordering::Relaxed);
+        // cs_disasm preserves the caller's output pointer on its first calloc failure.
+        return None;
+    };
     let result = (|| {
         let mut block = Allocation {
-            slots: engine.heap.block::<cs_insn>(capacity, Request::RowArray)?,
+            slots,
             details: Vec::new(),
         };
-        for row in rows {
-            block.append(engine.heap, row)?;
+        let mut offset = 0;
+        while offset < size {
+            let mut storage = if has_detail {
+                Some(engine.heap.block::<cs_detail>(1, Request::Uninitialized)?)
+            } else {
+                None
+            };
+            let Some((row, detail, advance)) = decode(offset, &mut storage) else {
+                break;
+            };
+            block.append(storage, (row, detail))?;
+            offset += advance;
             let n = block.details.len();
             if n == count {
                 break;
@@ -274,14 +308,27 @@ pub(super) fn allocate_bulk(
         }
         Some((n, block.publish()))
     })();
-    result.unwrap_or_else(|| {
+    Some(result.unwrap_or_else(|| {
         engine.err.store(1, std::sync::atomic::Ordering::Relaxed);
         (0, ptr::null_mut())
-    })
+    }))
 }
 pub(super) fn release(p: *mut cs_insn) {
     let owner = lock(&BLOCKS).remove(&(p as usize));
-    drop(owner);
+    if let Some(mut owner) = owner {
+        for slot in &mut owner.details {
+            if slot.is_some() {
+                drop(slot.take());
+            } else if let Some(free) = owner.slots.free {
+                unsafe { free(ptr::null_mut()) }
+            }
+        }
+    } else if p.is_null() {
+        let free = lock(&HOOKS).and_then(|h| h.free);
+        if let Some(free) = free {
+            unsafe { free(ptr::null_mut()) }
+        }
+    }
 }
 /// Fill a caller-supplied iterator record. The caller retains ownership of
 /// the slot and its attached detail buffer for the duration of the call.

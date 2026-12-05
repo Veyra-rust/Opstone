@@ -49,6 +49,8 @@ All 20 public `cs_*` functions are exported. The library implements version, sup
 | UNSIGNED | Unsigned immediate rendering on AArch64, ARM integer immediates and x86. Option combinations remain under differential test. |
 | NO_BRANCH_OFFSET | The tag declares this option and accepts it as a no-op in its ARM dispatch. |
 
+The public allocator lifecycle probe compares allocation sizes, free order, first-use caches and defined failure paths across all 18 stable architectures. [Allocator observations and boundaries](stable-allocator.md)
+
 The development API uses bit flags for syntax, aliases, explicit wide immediates, underlying instruction operands, compressed instruction detail and x86 operand order. Its `ONLY_OFFSET_BRANCH` and Xtensa `LITBASE` options also differ. The stable shim has its own `cs_option` dispatcher and stable constants. All 18 stable architectures now have custom formatter comparisons. A separate Capstone 6 C ABI and diet builds remain outstanding. C formatter callbacks in the separate ABI crate use Rust 1.99 or later to forward the target's native `va_list`. Rust owns internal decoder and formatter allocations.
 
 ## Host ABI verification

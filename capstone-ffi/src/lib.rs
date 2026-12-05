@@ -62,10 +62,12 @@ struct Config {
     mnemonic: HashMap<u32, options::CustomName>,
 }
 struct Engine {
+    _printer: Option<allocation::Block>,
     config: Mutex<Config>,
     state: Mutex<StreamState>,
     err: AtomicU32,
     heap: allocation::Heap,
+    tables: Option<allocation::Tables>,
     _handle: allocation::Block,
 }
 static ENGINES: LazyLock<Mutex<HashMap<usize, Arc<Engine>>>> = LazyLock::new(Default::default);
@@ -101,18 +103,30 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
     let Some(out) = out.as_mut() else {
         return CSH;
     };
-    *out = 0;
-    if translate::names(arch).is_none() {
-        return ARCH;
-    }
-    if !translate::valid_mode(arch, mode) {
-        return MODE;
-    }
     let heap = match allocation::Heap::current() {
         Ok(h) => h,
         Err(e) => return e,
     };
+    if translate::names(arch).is_none() {
+        *out = 0;
+        return ARCH;
+    }
+    // EVM/WASM and a missing M680X CPU reject the mode in their initializer
+    // after the common handle has been allocated.
+    let valid = translate::valid_mode(arch, mode);
+    if !valid && !(matches!(arch, 11 | 13) || arch == 10 && mode == 0) {
+        *out = 0;
+        return MODE;
+    }
     let Some(token) = heap.handle() else {
+        return 1;
+    };
+    if !valid {
+        *out = 0;
+        return MODE;
+    }
+    let Some((printer, tables)) = allocation::module(heap, arch) else {
+        *out = 0;
         return 1;
     };
     let id = token.address;
@@ -136,6 +150,8 @@ pub unsafe extern "C" fn cs_open(arch: u32, mode: u32, out: *mut usize) -> u32 {
             state: Mutex::default(),
             err: AtomicU32::new(OK),
             heap,
+            _printer: printer,
+            tables,
             _handle: token,
         }),
     );
@@ -300,27 +316,41 @@ unsafe fn bytes<'a>(p: *const u8, size: usize) -> Option<&'a [u8]> {
 }
 fn next(
     cfg: &Config,
-    state: &Mutex<StreamState>,
-    heap: allocation::Heap,
+    h: &Engine,
     code: &[u8],
     offset: usize,
     pc: u64,
     iterator: bool,
+    release_failed_detail: impl FnOnce(),
 ) -> Option<(cs_insn, Option<Box<cs_detail>>, usize)> {
     let remaining = code.get(offset..)?;
     if remaining.is_empty() {
         return None;
     }
-    let rec = {
-        let mut state = lock(state);
-        if cfg.arch == 0 {
-            state.continue_capstone5_at(pc);
-        }
-        translate::decode(cfg, remaining, pc, &mut state)
-    };
+    let heap = h.heap;
+    let rec = allocation::bpf_input(heap, cfg.arch, remaining.len())
+        .ok()
+        .and_then(|_scratch| {
+            let mut state = lock(&h.state);
+            if cfg.arch == 0 {
+                state.continue_capstone5_at(pc);
+            }
+            translate::decode(cfg, remaining, pc, &mut state)
+        });
     let mut slot = empty_insn();
     slot.address = pc;
     let (n, extra, skipped) = if let Some(mut rec) = rec {
+        if let Some(tables) = &h.tables {
+            let arm_access = cfg.arch == 0
+                && cfg.detail
+                && unsafe {
+                    let d = &rec.detail.__bindgen_anon_1.arm;
+                    d.operands[..usize::from(d.op_count)]
+                        .iter()
+                        .any(|op| op.access != 0)
+                };
+            tables.map(heap, cfg.arch, arm_access);
+        }
         slot.id = rec.id;
         if !heap
             .formatter()
@@ -348,6 +378,7 @@ fn next(
         let extra = cfg.detail.then(|| Box::new(rec.detail));
         (rec.size, extra, false)
     } else {
+        release_failed_detail();
         let minimum = cfg.skip_width;
         if !cfg.skip || remaining.len() < minimum {
             return None;
@@ -399,7 +430,6 @@ pub unsafe extern "C" fn cs_disasm(
     let Some(h) = engine(handle) else {
         return 0;
     };
-    *out = ptr::null_mut();
     h.err.store(OK, Ordering::Relaxed);
     let Some(code) = bytes(code, size) else {
         return 0;
@@ -408,21 +438,18 @@ pub unsafe extern "C" fn cs_disasm(
     if cfg.arch == 0 {
         *lock(&h.state) = StreamState::default();
     }
-    let mut offset = 0;
-    let records = std::iter::from_fn(|| {
-        let (row, detail, advance) = next(
+    let result = allocation::allocate_bulk(&h, count, cfg.detail, code.len(), |offset, storage| {
+        next(
             &cfg,
-            &h.state,
-            h.heap,
+            &h,
             code,
             offset,
             address.wrapping_add(offset as u64),
             false,
-        )?;
-        offset += advance;
-        Some((row, detail))
+            || drop(storage.take()),
+        )
     });
-    let (n, rows) = allocation::allocate_bulk(&h, count, records);
+    let Some((n, rows)) = result else { return 0 };
     *out = rows;
     n
 }
@@ -465,7 +492,7 @@ pub unsafe extern "C" fn cs_disasm_iter(
         return false;
     }
     ptr::addr_of_mut!((*slot).address).write(*address);
-    let Some((r, e, advance)) = next(&cfg, &h.state, h.heap, data, 0, *address, true) else {
+    let Some((r, e, advance)) = next(&cfg, &h, data, 0, *address, true, || {}) else {
         return false;
     };
     if !allocation::replace(slot, r, e, cfg.arch) {
