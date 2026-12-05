@@ -16,7 +16,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 5 | SPARC | Default, big endian, V9 | Implemented. [Corpus and caveats](sparc.md) |
 | 6 | SystemZ | Default, big endian | Implemented. [Coverage, aliases and timings](systemz.md) |
 | 7 | XCore | Default, big endian | Implemented |
-| 8 | M68K | 68000/010/020/030/040/060, big endian | Missing |
+| 8 | M68K | 68000/010/020/030/040/060, big endian | Implemented. [Coverage and remaining IDs](m68k.md) |
 | 9 | TMS320C64x | Little/big endian | Implemented. [Corpus and detail settings](tms320c64x.md) |
 | 10 | M680X | 6301, 6309, 6800/01/05/08/09, 6811, CPU12, HCS08 | Implemented. [Modes, corpus and timings](m680x.md) |
 | 11 | EVM | Default | Implemented |

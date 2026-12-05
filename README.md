@@ -1,6 +1,6 @@
 # Opstone
 
-Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 and M680X families, EVM bytecode, WebAssembly, classic and extended BPF, RISC-V, XCore, MIPS, SPARC, TMS320C64x, TriCore, SuperH, SystemZ and PowerPC. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
+Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 and M680X families, EVM bytecode, WebAssembly, classic and extended BPF, RISC-V, XCore, MIPS, SPARC, TMS320C64x, TriCore, SuperH, SystemZ, PowerPC and M68K. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
 [Implementation status and roadmap](Progress.md)
 
@@ -22,6 +22,7 @@ cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 | MIPS32, MIPS64 and microMIPS | `mips::Mips::new(mode, endian)` |
 | SPARC or SPARC V9 | `sparc::Sparc` |
 | PowerPC | `powerpc::PowerPc::new(mode, endian)`. [Profile and syntax coverage](docs/powerpc.md) |
+| Motorola 68000 family | Six CPU profiles. [Coverage, extension words and timings](docs/m68k.md) |
 | SystemZ | `systemz::SystemZ`. [Coverage and timings](docs/systemz.md) |
 | Infineon TriCore | `tricore::TriCore(profile)` |
 | TMS320C64x | `tms320c64x::Tms320C64x { endian, detail: true }` |

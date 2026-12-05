@@ -281,6 +281,7 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         "sh" => run!(opstone::sh::SuperH::new(opstone::sh::Cpu::Sh4A, Endian::Little).with_fpu(true)),
         "m680x" => run!(opstone::m680x::M680x::new(opstone::m680x::Cpu::Hd6309)),
         "systemz" => run!(opstone::systemz::SystemZ),
+        "m68k" => run!(opstone::m68k::M68k(opstone::m68k::Cpu::M68040)),
         "tricore" => run!(opstone::tricore::TriCore(opstone::tricore::Profile::Tc162)),
         "xcore" => run!(opstone::xcore::XCore),
         "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),

@@ -108,6 +108,11 @@ static void long_records(void) {
 }
 
 int main(void) {
+    bool all = true;
+    for (int arch = 0; arch < CS_ARCH_MAX; ++arch)
+        all = all && cs_support(arch);
+    assert(cs_support(CS_ARCH_ALL) == all);
+    assert(!cs_support(CS_ARCH_MAX) && !cs_support(-1));
     int major=0, minor=0;
     assert(cs_version(&major,&minor)==0x500 && major==5 && minor==0);
     check_bulk();check_iterator();check_skip();long_records();

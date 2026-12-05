@@ -50,6 +50,9 @@ under the Capstone and University of Illinois/NCSA license terms.
 The TriCore tables, register mappings and operand metadata derive from the
 stable backend by Nguyen Anh Quynh, Rot127 and the LLVM contributors. The
 source identifies the University of Illinois/NCSA license.
+The M68K opcode selectors, operand recipes and formatting adapt the stable
+backend by Daniel Collin (2015–2019), derived from Musashi 3.4 by Karl
+Stenerud. The original permissive notice is retained in licenses/Musashi.txt.
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

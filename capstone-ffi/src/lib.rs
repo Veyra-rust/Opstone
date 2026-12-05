@@ -8,6 +8,7 @@ mod bindings;
 mod bpf;
 mod callback_print;
 mod evm;
+mod m68k;
 mod m680x;
 mod mips;
 mod powerpc;
@@ -87,6 +88,9 @@ pub unsafe extern "C" fn cs_version(major: *mut c_int, minor: *mut c_int) -> u32
 }
 #[no_mangle]
 pub extern "C" fn cs_support(query: c_int) -> bool {
+    if query == 0xffff {
+        return (0..18).all(|arch| translate::names(arch).is_some());
+    }
     u32::try_from(query)
         .ok()
         .and_then(translate::names)
@@ -189,6 +193,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
     let mut cfg = lock(&h.config);
     let result = match option {
         1 | 3 if cfg.arch == 13 => OPTION,
+        1 if cfg.arch == 8 => OK,
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 4 => {
             cfg.syntax = value;
@@ -219,6 +224,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
             cfg.mode |= value as u32;
             OK
         }
+        3 if cfg.arch == 8 && value & !0x8000_007e == 0 => OK,
         3 if cfg.arch == 17 && value & !0xfe == 0 => OK,
         3 if cfg.arch == 15 && value & !7 == 0 => OK,
         3 if value <= u32::MAX as usize && translate::valid_mode(cfg.arch, value as u32) => {
@@ -319,7 +325,7 @@ fn next(
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
             0..=2 | 4 | 5 => 4,
-            6 | 7 | 16 | 17 => 2,
+            6 | 7 | 8 | 16 | 17 => 2,
             9 => 4,
             14 => 8,
             15 if cfg.mode & 4 != 0 => 2,
@@ -581,6 +587,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             11 => 0,
             14 => d.bpf.op_count,
             15 => d.riscv.op_count,
+            8 => d.m68k.op_count,
             17 => d.tricore.op_count,
             12 => d.mos65xx.op_count,
             13 => d.wasm.op_count,
@@ -601,6 +608,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
                 14 => d.bpf.operands.get(i).map(|o| o.type_),
                 15 => d.riscv.operands.get(i).map(|o| o.type_),
+                8 => d.m68k.operands.get(i).map(|o|o.type_),
                 17 => d.tricore.operands.get(i).map(|o| o.type_),
                 13 => d.wasm.operands.get(i).map(|o| o.type_),
                 _ => d.x86.operands.get(i).map(|o| o.type_),
