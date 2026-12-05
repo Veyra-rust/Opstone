@@ -6,7 +6,7 @@ On arm64 macOS, **97/97 lifecycle traces** matched across all 18 architectures. 
 
 On this LP64 host, the reference allocates a 200-byte common handle and an 88-byte register descriptor for the architectures using `MCRegisterInfo`. x86 also allocates 15,289 lookup entries of two bytes and 15,289 of four bytes. On other hosts the adapter derives the handle, descriptor and decoder scratch sizes from C-layout fields and host pointer alignment. Mapping caches are allocated on first use. A failed first handle or bulk-array calloc leaves the caller's result pointer intact. A checked initializer failure frees the common handle and clears the output handle. The C client also verifies that reads of a BPF instruction can be retried after the temporary allocation fails.
 
-The native Rust decoder uses Rust-owned instruction tables and scratch storage. The stable adapter represents the caller-observable allocator lifecycle separately. The tests exercise selected normal instructions on each architecture. Other generated alias printers can make additional temporary string allocations. Those per-instruction allocations, all ARM operand-specific cache triggers, ordering across multiple retained mnemonic overrides and replacement of the process-wide callback table while handles are live remain outside the verified lifecycle coverage. Some 5.0.9 internal paths dereference a failed allocation and have no defined recovery result. The failure-injection cases target upstream branches that check allocation failure.
+The native Rust decoder uses Rust-owned instruction tables and scratch storage. The stable adapter represents the caller-observable allocator lifecycle separately. The checks cover release fixtures, sampled encoding families and selected normal instructions on each architecture. Ordering across multiple retained mnemonic overrides and replacement of the process-wide callback table while handles are live remain outside the verified lifecycle coverage. Some 5.0.9 internal paths dereference a failed allocation and have no defined recovery result. The failure-injection cases target upstream branches that check allocation failure.
 
 ```sh
 sh capstone-ffi/tools/prepare-reference.sh /path/to/capstone
@@ -26,4 +26,26 @@ On arm64 macOS, 1,895,360/1,895,360 fixture and selector requests matched, inclu
 ```sh
 python3 capstone-ffi/tools/check_arm64_callbacks.py --allocations
 python3 capstone-ffi/tools/check_arm64_callbacks.py --allocations --seed 0x71c985 --count 65536
+```
+
+
+## ARM32, MIPS, SPARC and PowerPC
+
+The ARM writer allocates its hint-alias mnemonic and creates a register-access cache when an operand printer first queries it. Some NEON vector lists query the cache even with detail off. Fresh handles exercise both initial allocation and later uses. MIPS and SPARC allocate their generated alias templates. MIPS also copies a handwritten alias mnemonic after formatting its first operand. PowerPC copies generated alias templates, constructs branch-alias templates from callback-supplied text and allocates numeric register spellings during operand printing.
+
+| Architecture | Requests | Allocator calls | Formatter calls | Exact |
+| --- | ---: | ---: | ---: | ---: |
+| ARM32 and Thumb | 182,112 | 193,892 | 90,240 | 182,112 |
+| MIPS | 1,079,704 | 1,585,198 | 1,577,992 | 1,079,704 |
+| SPARC | 857,908 | 1,307,567 | 587,752 | 857,908 |
+| PowerPC | 1,515,328 | 4,592,244 | 1,904,464 | 1,515,328 |
+
+The 17-architecture corpus matched all 10,283,636 requests, including 16,437,041 allocator calls and 11,486,992 formatter calls. The separate ARM64 corpus above covers the eighteenth architecture. For WebAssembly memory instructions this check supplies complete, bounded LEB128 offsets and alignments. The Rust decoder rejects truncated memory immediates that the C release can accept with a shortened instruction length.
+
+A separate fresh-handle ARM32 sweep matched all 598,900 stock records and allocator/formatter traces. At 60,000 seeded windows per mode it matched 2,134,828 of 2,134,900 stock records. The remaining 72 comparisons comprise 60 decode decisions and 12 instruction records across 18 distinct inputs and four option settings. Every agreeing stock record had a matching allocator and formatter trace. Both corpora include rejection behavior. The runner writes disagreements to `mismatches.jsonl`.
+
+```sh
+python3 capstone-ffi/tools/check_printers.py --allocations
+python3 capstone-ffi/tools/check_arm_printers.py --allocations --require-records
+python3 capstone-ffi/tools/check_arm_printers.py --allocations --require-records --random-count 60000
 ```

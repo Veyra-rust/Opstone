@@ -49,7 +49,10 @@ int main(int argc, char **argv) {
 #endif
   if (!(argc > 1 && strcmp(argv[1], "--plain") == 0))
     assert(!cs_option(0, CS_OPT_MEM, (size_t)&hooks));
-  uint8_t req[40];
+#ifndef INPUT_CAPACITY
+#define INPUT_CAPACITY 32
+#endif
+  uint8_t req[8 + INPUT_CAPACITY];
   csh h = 0;
   cs_insn *slot = NULL;
   uint32_t last_mode = 0;
@@ -58,6 +61,9 @@ int main(int argc, char **argv) {
     unsigned a = req[0], flags = req[1], len = req[2], syntax = req[3];
     uint32_t mode = (uint32_t)req[4] | (uint32_t)req[5] << 8 |
                     (uint32_t)req[6] << 16 | (uint32_t)req[7] << 24;
+#ifdef TRACE_NEW_HANDLE
+    last_arch = ~0u;
+#endif
     if (a != last_arch || mode != last_mode) {
       if (slot)
         cs_free(slot, 1);
@@ -67,10 +73,11 @@ int main(int argc, char **argv) {
       assert(!cs_option(h, CS_OPT_DETAIL, CS_OPT_ON));
       slot = cs_malloc(h);
       assert(slot);
+      slot->mnemonic[0] = 0;
       last_arch = a;
       last_mode = mode;
     }
-    assert(len <= 32);
+    assert(len <= INPUT_CAPACITY);
     cs_option(h, CS_OPT_SYNTAX, syntax);
     cs_option(h, CS_OPT_UNSIGNED, flags & 2 ? CS_OPT_ON : CS_OPT_OFF);
     calls = 0;

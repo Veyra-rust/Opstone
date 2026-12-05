@@ -77,10 +77,10 @@ jobs:
           python3 capstone-ffi/tools/check_wasm.py
       - name: Compare application-provided instruction formatters
         run: |
-          python3 capstone-ffi/tools/check_printers.py
+          python3 capstone-ffi/tools/check_printers.py --allocations
           python3 capstone-ffi/tools/check_dsp_callbacks.py
           python3 capstone-ffi/tools/check_arm64_callbacks.py --allocations
-          python3 capstone-ffi/tools/check_arm_printers.py --require-records
+          python3 capstone-ffi/tools/check_arm_printers.py --allocations --require-records
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records
@@ -124,6 +124,7 @@ jobs:
             target/stable-abi/m680x/summary.json
             target/stable-abi/powerpc/summary.json
             target/stable-abi/arm64-callbacks/summary.json
+            target/stable-abi/printers/summary.json
             target/stable-abi/arm-printer-sweep/summary.json
             target/stable-abi/arm-printer-sweep/mismatches.jsonl
             target/stable-abi/dsp-controls/summary.json

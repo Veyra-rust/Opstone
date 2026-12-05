@@ -88,13 +88,13 @@ pub(crate) struct Tables {
     free: Free,
 }
 impl Tables {
-    pub(crate) fn map(&self, heap: Heap, arch: u32, arm_access: bool) {
+    pub(crate) fn map(&self, heap: Heap, arch: u32) {
         if self.mapping.get().is_some() {
             return;
         }
         // Mapping.c allocates max internal mapped ID + 1 unsigned shorts.
         let entries = match arch {
-            0 if arm_access => 3216,
+            0 => 3216,
             1 => 6343,
             2 => 1785,
             4 => 2219,

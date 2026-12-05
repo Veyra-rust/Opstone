@@ -79,7 +79,7 @@ def layout(text):
 
 
 def aliases(asm, printer, reg, classes):
-    out = generated_aliases(asm, reg, classes, "Mips")
+    out = generated_aliases(asm, reg, classes, "Mips", raw=True)
     first_manual = {}
     manual = clean(
         printer.split("static char *printAlias(MCInst *MI, SStream *OS)\n{")[1].split(
@@ -103,7 +103,11 @@ def aliases(asm, printer, reg, classes):
             for name in re.findall(r"Mips_(\w+)", names):
                 first_manual.setdefault(name, len(out[name]))
                 out[name].append(
-                    (cs, mnemonic + " " + ", ".join(f"@Operand_{idx}@" for idx in ts))
+                    (
+                        cs,
+                        mnemonic + " " + ", ".join(f"@Operand_{idx}@" for idx in ts),
+                        mnemonic.encode("ascii"),
+                    )
                 )
     return out, first_manual
 
@@ -188,10 +192,12 @@ def generate(tree):
         op = ops[i]
         id_, rr, ww, gg = maps.get(op, (0, [], [], []))
         aliases_ = []
-        for cond, txt in alias[op]:
+        for cond, txt, raw in alias[op]:
             mn = txt.split()[0]
             aid = next((n for n, s in names["INS"].items() if s == mn), 0)
-            aliases_.append(f"Alias({arr(cond)},{layout(txt)},{aid})")
+            aliases_.append(
+                f"Alias({arr(cond)},{layout(txt)},{aid},{arr(map(str,raw))})"
+            )
         meta.append(
             f"    Desc({json.dumps(op)},{id_},{arr(rr)},{arr(ww)},{arr(gg)},{layout(normal[i])},{arr(aliases_)}),"
         )

@@ -30,6 +30,13 @@ fn part(s: &mut Stream, t: AssemblyPart) -> fmt::Result {
     }
     Ok(())
 }
+fn alias(s: &Stream, raw: &[u8]) -> Option<crate::allocation::Block> {
+    let end = raw
+        .iter()
+        .position(|c| matches!(c, b' ' | b'\t'))
+        .unwrap_or(raw.len());
+    s.heap.printer_string(raw, raw.len() + 1, end)
+}
 pub(super) fn render(s: &mut Stream, cfg: &crate::Config, bytes: &[u8], pc: u64) {
     if cfg.arch == 2 {
         let Some(mode) = mips::Mode::from_bits(cfg.mode & 0x7fff_ffff) else {
@@ -41,6 +48,11 @@ pub(super) fn render(s: &mut Stream, cfg: &crate::Config, bytes: &[u8], pc: u64)
             Endian::Little
         };
         if let Ok(i) = Mips::new(mode, endian).decode_one(bytes, pc) {
+            let mut manual_name = None;
+            let template = i.capstone5_alias_template();
+            let _generated = template
+                .filter(|_| i.alias_style == AliasStyle::Generated)
+                .and_then(|raw| alias(s, raw));
             if i.alias_style == AliasStyle::Manual {
                 let name = CString::new(i.mnemonic()).expect("generated mnemonic");
                 emit!(s, c"%s\t", name.as_ptr());
@@ -48,7 +60,13 @@ pub(super) fn render(s: &mut Stream, cfg: &crate::Config, bytes: &[u8], pc: u64)
                 s.literal(i.mnemonic().as_bytes());
                 s.literal(b"\t");
             }
-            let _ = i.visit_operands(|t| part(s, t));
+            let _ = i.visit_operands(|t| {
+                part(s, t)?;
+                if i.alias_style == AliasStyle::Manual && manual_name.is_none() {
+                    manual_name = template.and_then(|raw| alias(s, raw));
+                }
+                Ok(())
+            });
         }
     } else {
         let mode = if cfg.mode & 16 != 0 {
@@ -57,6 +75,7 @@ pub(super) fn render(s: &mut Stream, cfg: &crate::Config, bytes: &[u8], pc: u64)
             sparc::Mode::V8
         };
         if let Ok(i) = Sparc::new(mode).decode_one(bytes, pc) {
+            let _generated = i.capstone5_alias_template().and_then(|raw| alias(s, raw));
             s.literal(i.mnemonic().as_bytes());
             s.literal(b"\t");
             let _ = i.visit_operands(|t| part(s, t));

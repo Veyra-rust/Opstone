@@ -291,6 +291,12 @@ pub(super) fn powerpc(
             .filter(|&cc| cc != 0)
             .unwrap_or(encoded_cc)
             .into();
+        let mut template = tmp.clone();
+        if dest.is_some() {
+            // printAliasBcc appends this encoded custom-target operand before copying its template.
+            template.extend_from_slice(b"$\xff\x03\x01");
+        }
+        let _alias = s.heap.printer_string(&template, template.len() + 1, split);
         let tail = tmp.get(split + 1..).unwrap_or_default();
         if !tail.is_empty() || dest.is_some() {
             s.literal(b"\t");
@@ -300,13 +306,39 @@ pub(super) fn powerpc(
             }
         }
     } else {
+        let _alias = i.capstone5_alias_template().and_then(|raw| {
+            let end = raw
+                .iter()
+                .position(|v| matches!(v, b' ' | b'\t' | b'$'))
+                .unwrap_or(raw.len());
+            s.heap.printer_string(raw, raw.len() + 1, end)
+        });
         s.literal(i.mnemonic().as_bytes());
         let mut first = true;
-        i.visit_writer(syntax, |p| {
+        i.visit_writer_registers(syntax, |p, reg| {
             if first {
                 s.literal(b"\t");
                 first = false;
             }
+            let _name = reg.and_then(|name| {
+                let src = if let Some(r) = name.strip_prefix("cr") {
+                    r
+                } else if name.starts_with(['r', 'f', 'q', 'v']) {
+                    if name.as_bytes().get(1) == Some(&b's') {
+                        &name[2..]
+                    } else {
+                        &name[1..]
+                    }
+                } else {
+                    name
+                };
+                let end = if name.starts_with("cr") && src.len() > 2 {
+                    src.len() - 2
+                } else {
+                    src.len()
+                };
+                s.heap.printer_string(src.as_bytes(), src.len() + 1, end)
+            });
             match p {
                 P::Literal(t) => s.literal(t.as_bytes()),
                 P::Number(n) => num32(s, n),

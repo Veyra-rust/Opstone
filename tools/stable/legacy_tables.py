@@ -96,7 +96,7 @@ def recipes(source, count):
     return rows, sorted(names)
 
 
-def generated_aliases(asm, reg, classes, prefix, custom=()):
+def generated_aliases(asm, reg, classes, prefix, custom=(), raw=False):
     out = collections.defaultdict(list)
     src = clean(
         asm.split("switch (MCInst_getOpcode(MI)) {")[1].split("tmp = cs_strdup")[0]
@@ -131,17 +131,18 @@ def generated_aliases(asm, reg, classes, prefix, custom=()):
                 else:
                     raise ValueError(c)
                 cond.append("Cond::" + v)
+            encoded = ast.literal_eval(template)
             template = re.sub(
                 r"\$\xff(.)(.)",
                 lambda m: f"@{custom[ord(m[2])-1]}_{ord(m[1])-1}@",
-                ast.literal_eval(template),
+                encoded,
             )
             text = re.sub(
                 r"\$(.)",
                 lambda m: f"@Operand_{ord(m[1])-1}@",
                 template,
             )
-            out[name].append((cond, text))
+            out[name].append((cond, text, encoded.encode("latin-1")) if raw else (cond, text))
     assert sum(map(len, out.values())) == src.count('AsmString = "')
     return out
 

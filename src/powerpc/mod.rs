@@ -123,7 +123,7 @@ enum Piece {
 #[derive(Debug, Eq, PartialEq)]
 struct Layout(&'static str, &'static [Piece]);
 #[derive(Debug, Eq, PartialEq)]
-struct Alias(&'static [Cond], Layout, u16, u16);
+struct Alias(&'static [Cond], Layout, u16, u16, &'static [u8]);
 #[derive(Debug, Eq, PartialEq)]
 struct Desc(
     &'static str,
@@ -158,6 +158,7 @@ pub struct Instruction {
     pub updates_cr0: bool,
     desc: &'static Desc,
     mnemonic: Cow<'static, str>,
+    alias_template: Option<&'static [u8]>,
     atoms: Vec<Atom>,
 }
 impl Instruction {

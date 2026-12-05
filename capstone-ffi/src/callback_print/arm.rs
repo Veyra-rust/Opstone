@@ -52,15 +52,104 @@ fn value32(s: &mut Stream, n: u32, hex: bool, negative: bool, comma: bool, sign_
         emit!(s, fmt, n);
     }
 }
-pub(super) fn render(s: &mut Stream, cfg: &crate::Config, r: &mut Record, bytes: &[u8]) {
-    let flags = crate::translate::writer_uid(cfg.mode, bytes, r.size, r.id)
+// The stable printer creates its operand-access mapping at the first access
+// query. Several ARM helpers record access bits directly, whereas registers,
+// register lists and most memory helpers consult the shared mapping.
+fn map_position(cfg: &crate::Config, r: &Record, flags: u32) -> Option<usize> {
+    if flags & VECTOR_MAPPING != 0 {
+        return Some(0);
+    }
+    if !cfg.detail {
+        return None;
+    }
+    let d = unsafe { &r.detail.__bindgen_anon_1.arm };
+    let operands = &d.operands[..usize::from(d.op_count)];
+    let m = r.mnemonic.as_str();
+    // These generated forms print the named status/stack/link register
+    // as literal text and append its public operand directly.
+    if m.starts_with("srs")
+        || cfg.mode & 16 == 0 && m.starts_with("mov") && r.args == "pc, lr"
+        || m.starts_with("vmrs") && r.args.starts_with("apsr_nzcv")
+        || cfg.mode & 16 == 0 && m.starts_with("bx") && r.args == "lr"
+    {
+        return None;
+    }
+    if cfg.mode & 16 == 0
+        && ["asr", "lsr", "lsl", "ror", "rrx"]
+            .iter()
+            .any(|name| m.starts_with(name))
+    {
+        return None;
+    }
+    if m.starts_with("ldc") || m.starts_with("stc") {
+        return r.args.contains("], ").then(|| r.args.find('[')).flatten();
+    }
+    if m.starts_with("pl") && r.args.starts_with("[pc") && cfg.mode & 16 != 0 {
+        return None;
+    }
+    if ["mrc", "mcr", "mrrc"]
+        .iter()
+        .any(|name| m.starts_with(name))
+    {
+        // The coprocessor number and opcode are rendered before the first
+        // general-purpose register of MCR/MRC/MCRR/MRRC.
+        return r.args.match_indices(", ").nth(1).map(|(i, _)| i + 2);
+    }
+    let maps = operands.iter().any(|o| o.type_ == 1 || o.access != 0);
+    maps.then_some(0)
+}
+pub(super) fn render(
+    s: &mut Stream,
+    cfg: &crate::Config,
+    r: &mut Record,
+    bytes: &[u8],
+    tables: Option<&crate::allocation::Tables>,
+) {
+    let opcode = crate::translate::writer_uid(cfg.mode, bytes, r.size, r.id);
+    let flags = opcode
         .and_then(|u| OPCODES.get(usize::from(u)))
         .copied()
         .unwrap_or(0);
+    let map = tables.and_then(|t| map_position(cfg, r, flags).map(|at| (t, at)));
+    if let Some((t, 0)) = map {
+        t.map(s.heap, 0);
+    }
     let has = |bits| flags & bits != 0;
     s.literal(r.mnemonic.as_bytes());
     let a = r.args.as_bytes();
     if a.is_empty() {
+        if let Some((_, stem, template)) = ALIASES.iter().find(|(uid, stem, raw)| {
+            Some(*uid) == opcode
+                && r.mnemonic
+                    .trim_end_matches(".w")
+                    .strip_prefix(stem)
+                    .is_some_and(|cc| {
+                        matches!(
+                            cc,
+                            "" | "eq"
+                                | "ne"
+                                | "hs"
+                                | "lo"
+                                | "mi"
+                                | "pl"
+                                | "vs"
+                                | "vc"
+                                | "hi"
+                                | "ls"
+                                | "ge"
+                                | "lt"
+                                | "gt"
+                                | "le"
+                                | "al"
+                        )
+                    })
+                && r.mnemonic.ends_with(".w") == raw.ends_with(b".w")
+        }) {
+            drop(
+                s.heap
+                    .printer_string(template, template.len() + 1, stem.len()),
+            );
+        }
         return;
     }
     s.literal(b"\t");
@@ -90,6 +179,11 @@ pub(super) fn render(s: &mut Stream, cfg: &crate::Config, r: &mut Record, bytes:
         }
     }
     while pos < a.len() {
+        if let Some((t, at)) = map {
+            if at != 0 && pos == at {
+                t.map(s.heap, 0);
+            }
+        }
         let c = a[pos];
         if c == b'#' {
             let start = pos;

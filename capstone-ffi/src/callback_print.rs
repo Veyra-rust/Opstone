@@ -132,7 +132,7 @@ fn wasm(out: &mut Stream, name: &CStr, detail: &cs_wasm) {
 
 pub(super) fn render(
     cb: Vsnprintf,
-    heap: crate::allocation::Heap,
+    engine: &crate::Engine,
     cfg: &crate::Config,
     r: &mut Record,
     bytes: &[u8],
@@ -146,7 +146,7 @@ pub(super) fn render(
         buf: [0; 512],
         len: 0,
         callback: cb,
-        heap,
+        heap: engine.heap,
     };
     match arch {
         1 => {
@@ -158,7 +158,7 @@ pub(super) fn render(
             };
             aarch64::render(&mut out, r, word);
         }
-        0 => arm::render(&mut out, cfg, r, bytes),
+        0 => arm::render(&mut out, cfg, r, bytes, engine.tables.as_ref()),
         8 => mcus::m68k(&mut out, r, slot.address),
         17 => mcus::tricore(&mut out, cfg, bytes, slot.address),
         4 => dsp::powerpc(&mut out,cfg,r,bytes,slot),

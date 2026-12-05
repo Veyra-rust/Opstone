@@ -156,7 +156,7 @@ def generate(tree):
         max(regs.values()),
         constants,
     )
-    aliases = generated_aliases(sp("GenAsmWriter.inc"), regs, classes, "SP")
+    aliases = generated_aliases(sp("GenAsmWriter.inc"), regs, classes, "SP", raw=True)
     mapping = {}
     for op, id_, r, w, g, branch, ind in re.findall(
         r"\{\s*SP_(\w+),\s*(SPARC_INS_\w+),\s*#ifndef CAPSTONE_DIET\s*\{([^}]+)\},\s*\{([^}]+)\},\s*\{([^}]+)\},\s*(\d+),\s*(\d+)",
@@ -186,7 +186,7 @@ def generate(tree):
             continue
         id_, rr, ww, gg = mapping.get(op, (0, [], [], []))
         av = []
-        for cond, template in aliases[op]:
+        for cond, template, raw in aliases[op]:
             parts = template.split(maxsplit=1)
             mn = parts[0].split(",")[0]
             id_alias = next((n for n, s in names["INS"].items() if s == mn), id_)
@@ -232,7 +232,9 @@ def generate(tree):
                             + f"@Fixed_{constants['SPARC_REG_'+name.upper()]}@"
                             + parts[1]
                         )
-            av.append(f"Alias({arr(cond)},{layout(template)},{id_alias},{cc},{hint})")
+            av.append(
+                f"Alias({arr(cond)},{layout(template)},{id_alias},{cc},{hint},{arr(map(str,raw))})"
+            )
         meta.append(
             f"    Desc({json.dumps(op)},{id_},{arr(rr)},{arr(ww)},{arr(gg)},{hints.get(op,0)},{layout(normal[uid])},{arr(av)}),"
         )

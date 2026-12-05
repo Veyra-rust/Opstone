@@ -98,7 +98,7 @@ enum Piece {
 #[derive(Debug, Eq, PartialEq)]
 struct Layout(&'static str, &'static [Piece], i8, u8);
 #[derive(Debug, Eq, PartialEq)]
-struct Alias(&'static [Cond], Layout, u16, u16, u8);
+struct Alias(&'static [Cond], Layout, u16, u16, u8, &'static [u8]);
 #[derive(Debug, Eq, PartialEq)]
 struct Desc(
     &'static str,
@@ -333,6 +333,15 @@ impl Instruction {
             }
         }
         Some(out)
+    }
+    /// Original 5.0.9 alias template used by the custom-allocator C adapter.
+    #[doc(hidden)]
+    pub fn capstone5_alias_template(&self) -> Option<&'static [u8]> {
+        self.desc
+            .7
+            .iter()
+            .find(|a| std::ptr::eq(&a.1, self.layout))
+            .map(|a| a.5)
     }
     pub fn write_operands(&self, w: &mut impl Write) -> fmt::Result {
         self.visit_operands(|p| p.write(w))

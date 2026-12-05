@@ -69,27 +69,47 @@ impl Instruction {
         writer::branch_alias(name)
     }
     #[doc(hidden)]
+    pub fn capstone5_alias_template(&self) -> Option<&'static [u8]> {
+        self.alias_template
+    }
+    #[doc(hidden)]
     pub fn visit_writer(&self, syntax: Syntax, mut f: impl FnMut(WriterPart)) {
+        self.visit_writer_registers(syntax, |part, _| f(part))
+    }
+    /// Includes the original stable register name for the numeric-syntax C printer.
+    #[doc(hidden)]
+    pub fn visit_writer_registers(
+        &self,
+        syntax: Syntax,
+        mut f: impl FnMut(WriterPart, Option<&'static str>),
+    ) {
         let manual = matches!(
             self.mnemonic(),
             "sldi" | "slwi" | "srwi" | "dcbt" | "dcbtst"
         );
         let mut parts = self.atoms.iter().peekable();
         while let Some(a) = parts.next() {
-            f(match *a {
-                Atom::Text(", ") if manual && matches!(parts.peek(), Some(Atom::Int(_))) => {
-                    let Some(Atom::Int(n)) = parts.next() else {
-                        unreachable!()
-                    };
-                    WriterPart::CommaNumber(*n as u32)
-                }
-                Atom::Text(t) => WriterPart::Literal(t),
-                Atom::Int(n) => WriterPart::Number(n),
-                Atom::Uint(n) => WriterPart::Number(n as i64),
-                Atom::Branch(n) => WriterPart::Target(n),
-                Atom::Reg(id) => WriterPart::Literal(register_name(id, syntax)),
-                Atom::Cr { number, bit } => WriterPart::ConditionRegister(number, bit),
-            });
+            let reg = match *a {
+                Atom::Reg(id) if syntax == Syntax::Numeric => Some(classes::RAW_NAMES[id as usize]),
+                _ => None,
+            };
+            f(
+                match *a {
+                    Atom::Text(", ") if manual && matches!(parts.peek(), Some(Atom::Int(_))) => {
+                        let Some(Atom::Int(n)) = parts.next() else {
+                            unreachable!()
+                        };
+                        WriterPart::CommaNumber(*n as u32)
+                    }
+                    Atom::Text(t) => WriterPart::Literal(t),
+                    Atom::Int(n) => WriterPart::Number(n),
+                    Atom::Uint(n) => WriterPart::Number(n as i64),
+                    Atom::Branch(n) => WriterPart::Target(n),
+                    Atom::Reg(id) => WriterPart::Literal(register_name(id, syntax)),
+                    Atom::Cr { number, bit } => WriterPart::ConditionRegister(number, bit),
+                },
+                reg,
+            );
         }
     }
 }

@@ -60,6 +60,11 @@ def main():
     )
     p.add_argument("--reference", type=Path, default=WORK / "reference")
     p.add_argument("--output", type=Path, default=WORK / "arm-printer-sweep")
+    p.add_argument(
+        "--allocations",
+        action="store_true",
+        help="include operator allocation traces and first-use caches",
+    )
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     words = list(dict.fromkeys(inputs(args.random_count)))
@@ -84,6 +89,11 @@ def main():
                     os.getenv("CC", "cc"),
                     "-O2",
                     "-std=c11",
+                    *(
+                        ["-DTRACE_ALLOCATIONS", "-DTRACE_NEW_HANDLE"]
+                        if args.allocations
+                        else []
+                    ),
                     "-I",
                     WORK / "upstream/include",
                     ROOT / "capstone-ffi/tests/printer_hooks.c",

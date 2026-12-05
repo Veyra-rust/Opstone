@@ -162,7 +162,7 @@ def generate(tree):
     asm = ppc("GenAsmWriter.inc")
     normal, rnames = layouts(asm, n, ppc("GenRegisterName.inc"), max(regs.values()))
     alias = generated_aliases(
-        asm.split("tmpString = cs_strdup")[0], regs, classes, "PPC", CUSTOM
+        asm.split("tmpString = cs_strdup")[0], regs, classes, "PPC", CUSTOM, raw=True
     )
     mapping = clean(ppc("Mapping.c"))
     names = {k: {} for k in ("REG", "GRP", "INS")}
@@ -212,10 +212,10 @@ def generate(tree):
             continue
         id_, rr, ww, gg = maps.get(op, (0, [], [], []))
         aa = []
-        for cond, text in alias[op]:
+        for cond, text, raw in alias[op]:
             mn = text.split()[0].rstrip("+-.")
             aa.append(
-                f"Alias({arr(cond)},{layout(text)},{names2id.get(mn,id_)},{ab.get(mn,0)})"
+                f"Alias({arr(cond)},{layout(text)},{names2id.get(mn,id_)},{ab.get(mn,0)},{arr(map(str,raw))})"
             )
         meta.append(
             f"    Desc({json.dumps(op)},{id_},{arr(rr)},{arr(ww)},{arr(gg)},{str(op in abs_).lower()},{layout(normal[uid])},{arr(aa)}),"

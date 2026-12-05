@@ -291,6 +291,7 @@ pub(super) fn instruction(op: u16, mut args: Vec<Raw>, address: u64) -> Option<I
         updates_cr0: desc.3.contains(&Register::CR0.0),
         desc,
         mnemonic: Cow::Borrowed(""),
+        alias_template: None,
         atoms: Vec::new(),
     };
     if !manual(&mut i, &args) && !conditional(&mut i, &args) {
@@ -300,6 +301,7 @@ pub(super) fn instruction(op: u16, mut args: Vec<Raw>, address: u64) -> Option<I
             .find(|alias| alias.0.iter().all(|condition| condition.matches(&args)))
         {
             i.layout(&alias.1, &args)?;
+            i.alias_template = Some(alias.4);
             i.id = InstructionId(alias.2);
             if alias.3 != 0 {
                 i.branch_condition = alias.3;

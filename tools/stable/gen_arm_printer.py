@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Extract ARM operand printer families from the Capstone 5.0.9 assembly writer."""
 import argparse
+import ast
 import os
 from pathlib import Path
 import re
@@ -95,6 +96,11 @@ def generate(repo):
             "T2AddrModeImm8s4OffsetOperand",
         ),
         "FIXED_IMMEDIATE": (),
+        "VECTOR_MAPPING": tuple(
+            h[5:]
+            for h in macros
+            if h.startswith("printVectorList") and h != "printVectorListOne"
+        ),
         "FLOAT": ("FPImmOperand",),
         "TABLE_BRANCH_HALFWORD": ("AddrModeTBH",),
         "SHIFT_DECIMAL": (
@@ -120,6 +126,23 @@ def generate(repo):
         rows.append(mask)
     for i, name in enumerate(families):
         header += f"pub(super) const {name}:u32=1<<{i};\n"
+    names = re.findall(
+        r"^\s*\d+U,\s*// (\w+)", body.split("OpInfo0[] = {")[1].split("};")[0], re.M
+    )
+    alias_body = asm.split("static bool printAliasInstr(MCInst *MI, SStream *OS)\n{")[1]
+    entries = []
+    for opcode, rules in re.findall(
+        r"case ARM_(\w+):(.*?)(?=case ARM_|return false;\s*})", alias_body, re.S
+    ):
+        for literal in re.findall(r'AsmString = ("[^"]+");', rules):
+            raw = ast.literal_eval(literal).encode("latin-1")
+            stem = raw.split(b"$")[0].decode("ascii")
+            entries.append((names.index(opcode), stem, raw))
+    assert entries
+    header += "#[rustfmt::skip]\npub(super) const ALIASES: &[(u16, &str, &[u8])]=&[\n"
+    for uid, stem, raw in sorted(set(entries), key=lambda t: (t[0], -len(t[1]), t[2])):
+        header += f'    ({uid},"{stem}",&[' + ",".join(map(str, raw)) + "]),\n"
+    header += "];\n"
     return (
         header
         + "#[rustfmt::skip]\npub(super) const OPCODES:&[u32]=&[\n"

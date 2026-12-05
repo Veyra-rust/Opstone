@@ -344,21 +344,15 @@ fn next(
     let mut slot = empty_insn();
     slot.address = pc;
     let (n, extra, skipped) = if let Some(mut rec) = rec {
-        if let Some(tables) = &h.tables {
-            let arm_access = cfg.arch == 0
-                && cfg.detail
-                && unsafe {
-                    let d = &rec.detail.__bindgen_anon_1.arm;
-                    d.operands[..usize::from(d.op_count)]
-                        .iter()
-                        .any(|op| op.access != 0)
-                };
-            tables.map(heap, cfg.arch, arm_access);
+        if cfg.arch != 0 {
+            if let Some(tables) = &h.tables {
+                tables.map(heap, cfg.arch);
+            }
         }
         slot.id = rec.id;
         if !heap
             .formatter()
-            .is_some_and(|cb| callback_print::render(cb, heap, cfg, &mut rec, remaining, &mut slot))
+            .is_some_and(|cb| callback_print::render(cb, h, cfg, &mut rec, remaining, &mut slot))
         {
             ctext(&mut slot.mnemonic, &rec.mnemonic);
             ctext(&mut slot.op_str, &rec.args);
