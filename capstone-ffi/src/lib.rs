@@ -267,6 +267,7 @@ unsafe fn bytes<'a>(p: *const u8, size: usize) -> Option<&'a [u8]> {
 fn next(
     cfg: &Config,
     state: &Mutex<StreamState>,
+    heap: allocation::Heap,
     code: &[u8],
     offset: usize,
     pc: u64,
@@ -322,12 +323,7 @@ fn next(
             return None;
         }
         ctext(&mut slot.mnemonic, &cfg.data_mnemonic);
-        let text = remaining[..n.min(1 + slot.op_str.len() / 6)]
-            .iter()
-            .map(|b| format!("0x{b:02x}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        ctext(&mut slot.op_str, &text);
+        heap.format_skipdata(&mut slot.op_str, &remaining[..n]);
         (n, None, true)
     };
     if n == 0 || n > remaining.len() {
@@ -361,28 +357,21 @@ pub unsafe extern "C" fn cs_disasm(
     };
     let cfg = lock(&h.config).clone();
     let state = Mutex::default();
-    let mut records = Vec::new();
     let mut offset = 0;
-    while offset < code.len() && (count == 0 || records.len() < count) {
-        let Some((r, detail, advance)) = next(
+    let records = std::iter::from_fn(|| {
+        let (row, detail, advance) = next(
             &cfg,
             &state,
+            h.heap,
             code,
             offset,
             address.wrapping_add(offset as u64),
-        ) else {
-            break;
-        };
+        )?;
         offset += advance;
-        records.push((r, detail));
-    }
-    let n = records.len();
-    if n != 0 {
-        *out = allocation::allocate(&h, records);
-        if (*out).is_null() {
-            return 0;
-        }
-    }
+        Some((row, detail))
+    });
+    let (n, rows) = allocation::allocate_bulk(&h, count, records);
+    *out = rows;
     n
 }
 #[no_mangle]
@@ -391,7 +380,7 @@ pub extern "C" fn cs_malloc(handle: usize) -> *mut cs_insn {
         return ptr::null_mut();
     };
     let extra = lock(&h.config).detail.then(empty_detail);
-    allocation::allocate(&h, vec![(empty_insn(), extra)])
+    allocation::allocate_slot(&h, (empty_insn(), extra))
 }
 #[no_mangle]
 pub unsafe extern "C" fn cs_free(p: *mut cs_insn, _count: usize) {
@@ -417,7 +406,7 @@ pub unsafe extern "C" fn cs_disasm_iter(
     let Some(data) = bytes(*code, *size) else {
         return false;
     };
-    let Some((r, e, advance)) = next(&cfg, &h.state, data, 0, *address) else {
+    let Some((r, e, advance)) = next(&cfg, &h.state, h.heap, data, 0, *address) else {
         return false;
     };
     if !allocation::replace(slot, r, e) {

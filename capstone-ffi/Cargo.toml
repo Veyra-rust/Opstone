@@ -2,6 +2,7 @@
 name = "opstone-capstone5"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.99"
 description = "Capstone 5.0.9 C interface for Opstone's native Rust backends"
 license = "BSD-3-Clause AND (Apache-2.0 WITH LLVM-exception) AND NCSA"
 publish = false
