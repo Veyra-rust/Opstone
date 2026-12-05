@@ -31,7 +31,7 @@ static void record(csh h, const cs_insn *i) {
   regs(read, nr);
   putchar('|');
   regs(write, nw);
-  printf("|%u|%u|%u|%u|%u|", a->cc, a->update_flags, a->writeback,
+  printf("|%u|%u|%u|%u|%u|%u|", a->cc, a->update_flags, d->writeback, a->writeback,
          a->post_index, a->op_count);
   if (a->op_count > 8)
     exit(EXIT_FAILURE);

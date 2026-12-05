@@ -112,7 +112,7 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
             .rsplit_once("], ")
             .is_some_and(|(_, tail)| !tail.starts_with('['));
     d.writeback = d.post_index || r.args.contains("]!");
-    r.detail.writeback = d.writeback;
+    // The 5.0.9 ARM64 printer sets the architecture-specific flag only.
     for (op, dst) in i.operands.iter().zip(&mut d.operands) {
         d.op_count += 1;
         dst.vector_index = op.lane.unwrap_or(-1);
@@ -509,6 +509,17 @@ mod tests {
         );
         assert!(decode(&[0; 3], 0, Endian::Little, false).is_none());
         assert!(decode(&0x69000000_u32.to_le_bytes(), 0, Endian::Little, false).is_none());
+    }
+
+    #[test]
+    fn indexed_pair_stores_keep_generic_and_arm64_writeback_distinct() {
+        for (word, post_index) in [(0x6d97_c1eb_u32, false), (0x6c9d_ceff, true)] {
+            let record = decode(&word.to_be_bytes(), u64::MAX - 7, Endian::Big, false).unwrap();
+            let arm64 = unsafe { record.detail.__bindgen_anon_1.arm64 };
+            assert!(arm64.writeback);
+            assert_eq!(arm64.post_index, post_index);
+            assert!(!record.detail.writeback);
+        }
     }
 
     #[test]

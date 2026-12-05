@@ -75,7 +75,6 @@ pub(super) fn finish(r: &mut Record, i: &a64::Instruction, op: &str, w: u32, rec
         d.operands[3] = third;
         d.op_count = 4;
         d.writeback = false;
-        r.detail.writeback = false;
     }
     if m.starts_with("set") && r.args.starts_with('[') && n == 3 {
         let base = unsafe { d.operands[0].__bindgen_anon_1.mem.base };
@@ -84,7 +83,6 @@ pub(super) fn finish(r: &mut Record, i: &a64::Instruction, op: &str, w: u32, rec
         d.operands[1] = raw_op(0, 0);
         d.op_count = 4;
         d.writeback = false;
-        r.detail.writeback = false;
     }
     {
         let len = usize::from(d.op_count);

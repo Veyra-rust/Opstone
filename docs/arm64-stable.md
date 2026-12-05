@@ -20,6 +20,8 @@ The reference and Rust archives were independently linked to the same C client. 
 | Second uniform sample, seed 0x48324e4557 | 131,072 | 46,628 | 122,100 | 131,072 |
 | **Total** | **469,440** | **329,184** | **403,409** | **469,440** |
 
+The generic `cs_detail.writeback` and architecture-specific `cs_arm64.writeback` fields are compared separately. On `stp d11, d16, [x15, #0x178]!` (word `0x6d97c1eb`), 5.0.9 leaves the generic flag clear and sets the ARM64 flag. The post-indexed word `0x6c9dceff` also sets `cs_arm64.post_index`. The expanded comparison and both 262,144-word independent samples matched all 993,728 requests with this distinction checked.
+
 The earlier adapter returned 3,832 false accepts and 40 false rejects. The changes cover SVE and SME operand layouts, MOPS register/memory records, logical masks, generic system operations and aliases, immediate sign and formatting rules, and reserved encodings. No field differences remained in this corpus. The 4,400 official stable MC fixtures also matched all compared fields in both tested configurations. The selector sample varies unconstrained bits with four patterns. Uniform words and systematic subspaces test additional combinations, without exhausting all 2³² words.
 
 ## Reproduction
