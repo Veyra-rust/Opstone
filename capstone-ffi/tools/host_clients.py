@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -52,12 +53,16 @@ for k, src in libs.items():
 
 # Both copies of a client come from one link against the genuine import library.
 # The executable directory contains precisely one candidate DLL/ELF SONAME.
-cases = [
-    (reference / "tests/test_basic.c", ["ARM", "ARM64", "X86"]),
-    (reference / "tests/test_iter.c", ["ARM", "ARM64", "X86"]),
+cases = []
+for upstream_client in ("test_basic.c", "test_iter.c"):
+    source = reference / "tests" / upstream_client
+    macros = re.findall(r"^#ifdef CAPSTONE_HAS_(\w+)", source.read_text(), re.M)
+    cases.append((source, sorted(set(macros))))
+cases += [
     (reference / "tests/test_arm64.c", []),
     (reference / "tests/test_customized_mnem.c", []),
     (ROOT / "capstone-ffi/tests/public.c", []),
+    (ROOT / "capstone-ffi/tests/inventory.c", []),
     (ROOT / "capstone-ffi/tests/allocator.c", []),
     (ROOT / "capstone-ffi/tests/allocator_lifecycle.c", []),
     (ROOT / "capstone-ffi/tests/format_clients.c", []),
@@ -86,7 +91,8 @@ for source, archs in cases:
         env = os.environ.copy()
         if not win:
             env.update(LD_LIBRARY_PATH=str(directory), LD_DEBUG="libs")
-        proc = subprocess.run([binpath], cwd=directory, env=env, capture_output=True, check=True)
+        arguments = ["defaults"] if source.stem == "inventory" else []
+        proc = subprocess.run([binpath, *arguments], cwd=directory, env=env, capture_output=True, check=True)
         if not win and str(directory / name).encode() not in proc.stderr:
             raise SystemExit(f"{exe.name}: dynamic loader did not select {k} library")
         (directory / (source.stem + ".out")).write_bytes(proc.stdout)
@@ -96,4 +102,11 @@ for source, archs in cases:
     results[source.name] = {"executable_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
                             "stdout_sha256":hashlib.sha256(snapshots[0]).hexdigest(),"bytes":len(snapshots[0])}
     print(f"{args.target} {source.name}: {len(snapshots[0])} matching bytes")
+# The same executable runs beside each copy of the target DLL or ELF SONAME.
+inventory = "inventory.exe" if win else "inventory"
+subprocess.run([
+    sys.executable, ROOT / "capstone-ffi/tools/inventory.py", "--clients",
+    out / "run/reference" / inventory, out / "run/rust" / inventory,
+    "--output", out / "inventory",
+], check=True)
 (out/"summary.json").write_text(json.dumps({"target":args.target,"reference":PIN,"clients":results},indent=2)+"\n")

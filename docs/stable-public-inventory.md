@@ -25,3 +25,5 @@ python3 capstone-ffi/tools/check_runtime.py
 ```
 
 The inventory writes category counts and the first 30 mismatches per category to `target/stable-abi/public-inventory/`. It exits unsuccessfully on any difference. Instruction-field coverage and performance are measured in the individual architecture reports. [Stable compatibility results](compatibility.md)
+
+The host-client workflow builds one inventory executable per target against the release shared library. It runs that binary beside each library on Windows x64 and Linux i686. Each job uploads name, mode and option totals and any field mismatches. [Host workflow](../.github/workflows/stable-hosts.yml)

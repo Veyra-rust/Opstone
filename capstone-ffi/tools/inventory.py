@@ -31,6 +31,8 @@ def modes():
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--reference", type=Path, default=WORK / "reference")
+    p.add_argument("--clients", nargs=2, type=Path, metavar=("REFERENCE", "RUST"),
+                   help="run the prelinked client beside each target's shared library")
     p.add_argument("--output", type=Path, default=WORK / "public-inventory")
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -42,28 +44,31 @@ def main():
         "w"
     ) as log:
         t = Path(td)
-        bins = []
-        for name, lib in (
-            ("reference", args.reference),
-            ("rust", WORK / "rust/release"),
-        ):
-            exe = t / name
-            subprocess.run(
-                [
-                    os.getenv("CC", "cc"),
-                    "-std=c11",
-                    "-O2",
-                    "-I",
-                    WORK / "upstream/include",
-                    ROOT / "capstone-ffi/tests/inventory.c",
-                    lib / "libcapstone.a",
-                    *([] if sys.platform == "darwin" else ["-lm", "-ldl", "-lpthread"]),
-                    "-o",
-                    exe,
-                ],
-                check=True,
-            )
-            bins.append(exe)
+        if args.clients:
+            bins = [path.resolve() for path in args.clients]
+        else:
+            bins = []
+            for name, lib in (
+                ("reference", args.reference),
+                ("rust", WORK / "rust/release"),
+            ):
+                exe = t / name
+                subprocess.run(
+                    [
+                        os.getenv("CC", "cc"),
+                        "-std=c11",
+                        "-O2",
+                        "-I",
+                        WORK / "upstream/include",
+                        ROOT / "capstone-ffi/tests/inventory.c",
+                        lib / "libcapstone.a",
+                        *([] if sys.platform == "darwin" else ["-lm", "-ldl", "-lpthread"]),
+                        "-o",
+                        exe,
+                    ],
+                    check=True,
+                )
+                bins.append(exe)
         subprocess.run([bins[1], "invalid-tricore"], check=True)
         for section in ("defaults", "modes", "options", "names"):
             request = t / "requests"
@@ -81,8 +86,8 @@ def main():
                 for a, b in zip_longest(*(proc.stdout for proc in procs)):
                     if a is None or b is None:
                         raise RuntimeError(f"{section}: probes lost synchronization")
-                    k, ref = a.rstrip(b"\n").split(b"\t", 1)
-                    k2, got = b.rstrip(b"\n").split(b"\t", 1)
+                    k, ref = a.rstrip(b"\r\n").split(b"\t", 1)
+                    k2, got = b.rstrip(b"\r\n").split(b"\t", 1)
                     if k != k2:
                         raise RuntimeError(
                             f"{section}: different probe keys {k!r} and {k2!r}"
@@ -111,6 +116,8 @@ def main():
                 for proc in procs:
                     if proc.wait():
                         raise RuntimeError(f"{section}: probe failed")
+    if len(accepted) != 1777 or totals["names.name"] != 898825:
+        raise RuntimeError("incomplete architecture, mode or name inventory")
     summary = dict(observations=totals, differences=diffs, accepted_modes=arch_counts)
     text = json.dumps(summary, indent=2)
     (args.output / "summary.json").write_text(text + "\n")
