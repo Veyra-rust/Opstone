@@ -1,4 +1,4 @@
-//! Invoke the 5.0.9 EVM and WebAssembly printers' callback formats with C argument types.
+//! Forward stable printer fragments to the application's variadic formatting hook.
 use super::allocation::{call_format, Vsnprintf};
 use super::bindings::{cs_insn, cs_wasm};
 use super::translate::{names, Record};
@@ -44,7 +44,7 @@ impl Stream {
             tail = &tail[1..];
         }
         let m = split.min(slot.mnemonic.len() - 1);
-        slot.mnemonic[..m].copy_from_slice(&data[..m]);
+        for (dst, &src) in slot.mnemonic[..m].iter_mut().zip(data) { *dst=if src as u8==b'|' {b' ' as c_char} else {src}; }
         slot.mnemonic[m] = 0;
         let n = tail.len().min(slot.op_str.len() - 1);
         slot.op_str[..n].copy_from_slice(&tail[..n]);
@@ -58,6 +58,23 @@ macro_rules! emit {
     };
 }
 
+mod bpf;
+mod m680x;
+mod mos;
+mod sh;
+
+/// C99 PRIx64 on the target C ABI.
+fn hex64() -> &'static CStr {
+    if cfg!(all(
+        target_pointer_width = "64",
+        not(target_family = "windows"),
+        not(target_vendor = "apple")
+    )) {
+        c"0x%lx"
+    } else {
+        c"0x%llx"
+    }
+}
 fn wasm(out: &mut Stream, name: &CStr, detail: &cs_wasm) {
     // Public WASM mnemonics are literal format strings and contain no percent conversions.
     emit!(out, name);
@@ -106,32 +123,43 @@ fn wasm(out: &mut Stream, name: &CStr, detail: &cs_wasm) {
 
 pub(super) fn render(
     cb: Vsnprintf,
-    arch: u32,
+    cfg: &crate::Config,
     r: &Record,
     bytes: &[u8],
     slot: &mut cs_insn,
 ) -> bool {
-    if !matches!(arch, 11 | 13) {
+    let arch = cfg.arch;
+    if !matches!(arch, 10..=14 | 16) {
         return false;
     }
-    let Some(name) = names(arch).and_then(|t| t.lookup('i', r.id)) else {
-        return false;
-    };
     let mut out = Stream {
         buf: [0; 512],
         len: 0,
         callback: cb,
     };
-    if arch == 11 {
-        out.literal(name.to_bytes());
-        if (0x60..=0x7f).contains(&r.id) {
-            out.literal(b"\t");
-            for &b in &bytes[1..r.size] {
-                emit!(out, c"%02x", i32::from(b));
+    match arch {
+        10 => m680x::render(&mut out, cfg, r),
+        12 => mos::render(&mut out, cfg, r, bytes),
+        16 => sh::render(&mut out, r),
+        14 => bpf::render(&mut out, cfg, r),
+        11 => {
+            let Some(name) = names(11).and_then(|t| t.lookup('i', r.id)) else {
+                return false;
+            };
+            out.literal(name.to_bytes());
+            if (0x60..=0x7f).contains(&r.id) {
+                out.literal(b"\t");
+                for &b in &bytes[1..r.size] {
+                    emit!(out, c"%02x", i32::from(b));
+                }
             }
         }
-    } else {
-        wasm(&mut out, name, unsafe { &r.detail.__bindgen_anon_1.wasm });
+        _ => {
+            let Some(name) = names(13).and_then(|t| t.lookup('i', r.id)) else {
+                return false;
+            };
+            wasm(&mut out, name, unsafe { &r.detail.__bindgen_anon_1.wasm });
+        }
     }
     out.publish(slot);
     true

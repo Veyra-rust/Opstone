@@ -63,6 +63,8 @@ jobs:
           python3 capstone-ffi/tools/check_mos65xx.py
           python3 capstone-ffi/tools/check_evm.py
           python3 capstone-ffi/tools/check_wasm.py
+      - name: Compare application-provided instruction formatters
+        run: python3 capstone-ffi/tools/check_printers.py
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records
