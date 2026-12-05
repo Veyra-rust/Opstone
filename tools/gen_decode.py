@@ -19,7 +19,7 @@ def enum_values(text):
     }
 
 
-def validate_bytecode(data, opcode_count, recipe_count):
+def validate_bytecode(data, opcode_count, recipe_count, word_bits=32):
     """Validate every cursor advance and jump once, independent of input bits."""
     pos = 0
     starts, targets = set(), set()
@@ -42,7 +42,7 @@ def validate_bytecode(data, opcode_count, recipe_count):
         pos += 1
         if op in (1, 3):
             start, width = data[pos : pos + 2]
-            assert 0 < width <= 32 - start
+            assert 0 < width <= word_bits - start
             pos += 2
         if op in (2, 3, 4):
             value = uleb()

@@ -16,6 +16,7 @@ mod riscv;
 mod sh;
 mod tricore;
 mod sparc;
+mod systemz;
 mod tms320c64x;
 mod translate;
 mod wasm;
@@ -190,7 +191,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         1 if cfg.arch == 2 => OPTION,
         1 if cfg.arch == 5 => OK,
         1 if matches!(cfg.arch, 10 | 16) => OK,
-        1 if matches!(cfg.arch, 0 | 1 | 7 | 9 | 11 | 14 | 15 | 17)
+        1 if matches!(cfg.arch, 0 | 1 | 6 | 7 | 9 | 11 | 14 | 15 | 17)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
             || (cfg.arch == 12 && value == 5) =>
@@ -204,7 +205,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
         }
         3 if cfg.arch == 16 && value & !0x8000_00fe == 0 => OK,
         3 if cfg.arch == 10 && value & !0x7fe == 0 => OK,
-        3 if cfg.arch == 11 || (cfg.arch == 7 && value & !0x8000_0000 == 0) => OK,
+        3 if cfg.arch == 11 || (matches!(cfg.arch, 6 | 7) && value & !0x8000_0000 == 0) => OK,
         3 if cfg.arch == 2 && value & !0x8000_00fc == 0 => {
             cfg.mode = value as u32 | if value & 64 != 0 { 4 } else { 0 };
             OK
@@ -313,7 +314,7 @@ fn next(
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
             0..=2 | 5 => 4,
-            7 | 16 | 17 => 2,
+            6 | 7 | 16 | 17 => 2,
             9 => 4,
             14 => 8,
             15 if cfg.mode & 4 != 0 => 2,
@@ -566,6 +567,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             1 => d.arm64.op_count,
             2 => d.mips.op_count,
             5 => d.sparc.op_count,
+            6 => d.sysz.op_count,
             7 => d.xcore.op_count,
             10 => d.m680x.op_count,
             16 => d.sh.op_count,
@@ -584,6 +586,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 1 => d.arm64.operands.get(i).map(|o| o.type_),
                 2 => d.mips.operands.get(i).map(|o| o.type_),
                 5 => d.sparc.operands.get(i).map(|o| o.type_),
+                6 => d.sysz.operands.get(i).map(|o| o.type_),
                 7 => d.xcore.operands.get(i).map(|o| o.type_),
                 10 => d.m680x.operands.get(i).map(|o| o.type_),
                 16 => d.sh.operands.get(i).map(|o| o.type_),

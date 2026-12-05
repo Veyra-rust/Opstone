@@ -1,4 +1,4 @@
-//! Interpreter for the LLVM disassembler bytecode shared by the Arm and RISC-V backends.
+//! Interpreter for the LLVM disassembler bytecode shared by the native instruction backends.
 //! Tables and jump destinations are validated during generation.
 pub(crate) mod legacy;
 
@@ -14,12 +14,12 @@ impl Cursor<'_> {
         u32::from(value)
     }
 
-    fn uleb(&mut self) -> u32 {
+    fn uleb(&mut self) -> u64 {
         let mut result = 0;
         let mut shift = 0;
         loop {
             let byte = self.byte();
-            result |= (byte & 0x7f) << shift;
+            result |= u64::from(byte & 0x7f) << shift;
             if byte < 0x80 {
                 return result;
             }
@@ -34,10 +34,10 @@ impl Cursor<'_> {
         }
     }
 
-    fn extract(&mut self, word: u32) -> u32 {
+    fn extract(&mut self, word: u64) -> u64 {
         let offset = self.byte();
         let width = self.byte();
-        (word >> offset) & (u32::MAX >> (32 - width))
+        (word >> offset) & (u64::MAX >> (64 - width))
     }
 }
 
@@ -61,6 +61,18 @@ pub(crate) fn traverse_reserved_bits<T>(
     feature: impl Fn(u32) -> bool,
     operands: impl Fn(u16, usize, u32) -> Option<T>,
 ) -> Option<T> {
+    traverse_wide(table, u64::from(word), feature, |op, recipe, bits| {
+        operands(op, recipe, bits as u32)
+    })
+}
+
+/// The longest instruction accepted by the pinned SystemZ backend contains 48 bits.
+pub(crate) fn traverse_wide<T>(
+    table: &[u8],
+    word: u64,
+    feature: impl Fn(u32) -> bool,
+    operands: impl Fn(u16, usize, u64) -> Option<T>,
+) -> Option<T> {
     let mut cursor = Cursor {
         code: table,
         pos: 0,
@@ -81,7 +93,7 @@ pub(crate) fn traverse_reserved_bits<T>(
             }
             4 => {
                 let predicate = cursor.uleb();
-                cursor.skip_if(!feature(predicate));
+                cursor.skip_if(!feature(predicate as u32));
             }
             op @ (5 | 6) => {
                 let opcode = cursor.uleb() as u16;

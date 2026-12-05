@@ -75,6 +75,7 @@ def check(ref, count, mutate):
         shutil.copyfile(module.with_suffix(".rs"), tmp / "decode.rs")
         shutil.copytree(module, tmp / "decode")
         shutil.copyfile(ROOT / "src/tablegen.rs", tmp / "tablegen.rs")
+        shutil.copytree(ROOT / "src/tablegen", tmp / "tablegen")
         (tmp / "main.rs").write_text(DRIVER)
         probe = tmp / "raw_probe"
         subprocess.run(

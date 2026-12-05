@@ -14,7 +14,7 @@ The stable release has 18 architecture IDs. The mode inventory comes from `inclu
 | 3 | x86 | 16/32/64 | Partial |
 | 4 | PowerPC | 32/64, QPX, paired singles, little/big endian | Missing |
 | 5 | SPARC | Default, big endian, V9 | Implemented. [Corpus and caveats](sparc.md) |
-| 6 | SystemZ | Default, big endian | Missing |
+| 6 | SystemZ | Default, big endian | Implemented. [Coverage, aliases and timings](systemz.md) |
 | 7 | XCore | Default, big endian | Implemented |
 | 8 | M68K | 68000/010/020/030/040/060, big endian | Missing |
 | 9 | TMS320C64x | Little/big endian | Implemented. [Corpus and detail settings](tms320c64x.md) |

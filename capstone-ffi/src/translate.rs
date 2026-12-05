@@ -131,6 +131,9 @@ static SH: Names = Names::new(sh_names::INS, sh_names::REG, sh_names::GRP);
 static XCORE: Names = Names::new(XCORE_INSN, XCORE_REG, XCORE_GROUP);
 static EVM: Names = Names::new(EVM_INSN, EVM_REG, EVM_GROUP);
 static X86: Names = Names::new(X86_INSN, X86_REG, X86_GROUP);
+#[path = "systemz_names.rs"]
+mod systemz_names;
+static SYSTEMZ: Names = Names::new(systemz_names::INS, systemz_names::REG, systemz_names::GRP);
 pub fn names(arch: u32) -> Option<&'static Names> {
     match arch {
         0 => Some(&ARM),
@@ -138,6 +141,7 @@ pub fn names(arch: u32) -> Option<&'static Names> {
         2 => Some(&MIPS),
         3 => Some(&X86),
         5 => Some(&SPARC),
+        6 => Some(&SYSTEMZ),
         7 => Some(&XCORE),
         10 => Some(&M680X),
         16 => Some(&SH),
@@ -158,7 +162,7 @@ pub fn valid_mode(arch: u32, mode: u32) -> bool {
         2 => mode & !0x8000_00fc == 0,
         3 => mode & !14 == 0,
         5 => mode & !0x8000_0010 == 0,
-        7 | 9 => mode & !0x8000_0000 == 0,
+        6 | 7 | 9 => mode & !0x8000_0000 == 0,
         10 => opstone::m680x::Cpu::from_mode(mode).is_some(),
         16 => opstone::sh::SuperH::from_mode(mode).is_some(),
         11 | 13 => mode == 0,
@@ -733,6 +737,7 @@ pub(super) fn decode(
         0 => arm_record(bytes, pc, mode, endian, stream, syntax, unsigned),
         1 => aarch64_stable::decode(bytes, pc, endian, unsigned),
         3 => x86_stable::decode(bytes, pc, mode, syntax, unsigned),
+        6 => crate::systemz::decode(bytes, pc),
         7 => crate::xcore::decode(bytes, pc),
         10 => crate::m680x::decode(bytes, pc, mode, unsigned),
         16 => crate::sh::decode(bytes, pc, mode),

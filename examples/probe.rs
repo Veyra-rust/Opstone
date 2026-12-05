@@ -273,6 +273,7 @@ fn benchmark(mode: &str, path: &str, rounds: usize) -> Result<(), Box<dyn Error>
         "tms320c64x" => run!(opstone::tms320c64x::Tms320C64x {endian: Endian::Big, detail: true}),
         "sh" => run!(opstone::sh::SuperH::new(opstone::sh::Cpu::Sh4A, Endian::Little).with_fpu(true)),
         "m680x" => run!(opstone::m680x::M680x::new(opstone::m680x::Cpu::Hd6309)),
+        "systemz" => run!(opstone::systemz::SystemZ),
         "tricore" => run!(opstone::tricore::TriCore(opstone::tricore::Profile::Tc162)),
         "xcore" => run!(opstone::xcore::XCore),
         "mos65xx" => run!(opstone::mos65xx::Mos65xx::default()),

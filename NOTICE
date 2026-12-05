@@ -75,6 +75,11 @@ the license texts in the documentation or accompanying materials for binary
 redistributions. The BSD and NCSA terms restrict use of contributor names
 for endorsement. The license texts contain the complete terms.
 
+The SystemZ selection tables, operand recipes, register classes, writer layouts
+and stable public names derive from arch/SystemZ and the SystemZ constants in
+Capstone 5.0.9. The Capstone and LLVM attribution and licenses above apply.
+Opstone implements the decoder and formatter in Rust.
+
 The fixture runners read Capstone's YAML and legacy test files from the
 pinned checkout. The checkout retains the original test files and their
 notices. The benchmark workload source and its compiled instruction bytes

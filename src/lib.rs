@@ -12,6 +12,7 @@ pub mod mos65xx;
 pub mod riscv;
 pub mod sh;
 pub mod sparc;
+pub mod systemz;
 mod tablegen;
 pub mod tms320c64x;
 pub mod wasm;

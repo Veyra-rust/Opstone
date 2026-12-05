@@ -14,7 +14,7 @@ def enum_values(source, prefix):
     }
 
 
-def tables(src, opcode_count, recipe_count):
+def tables(src, opcode_count, recipe_count, word_bits=32):
     """Widen 16-bit table jumps to the shared interpreter's 24-bit format."""
     operations = [
         "ExtractField",
@@ -46,7 +46,7 @@ def tables(src, opcode_count, recipe_count):
         for pos, target in fixups:
             code[pos : pos + 3] = (relocated[target] - (pos + 3)).to_bytes(3, "little")
         code.append(0)
-        validate_bytecode(code, opcode_count, recipe_count)
+        validate_bytecode(code, opcode_count, recipe_count, word_bits)
         yield name, bytes(code)
 
 
