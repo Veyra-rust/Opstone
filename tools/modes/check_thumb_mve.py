@@ -79,6 +79,19 @@ def vpt_streams():
     yield [0xBF08, 0xEF810C5B, *body]
     yield [0xBF08, nested, *body]
     yield [nested, 0xF00EE801, 0xF020E801, *body]
+    # Vector arithmetic follows VPT slots; scalar lane transfers have their
+    # own predicate printer. Compare both mixed streams under all IT masks.
+    for cond in (0, 1):
+        for mask in range(1, 16):
+            yield [
+                0xBF00 | cond << 4 | mask,
+                0xEE790B30,
+                0xEC116F14,
+                0xEE1B2FE1,
+                0xEE790B30,
+            ]
+    for op in (0xEE790B30, 0xEC116F14, 0xEE1B2FE1, 0xFE310F08, 0xFE310F4D, 0xEE302F04):
+        yield [nested, op, *body]
     # These instructions bypass the reference vector predicate callback.
     for op in (0xD001, 0xB108, 0xB662, 0x0008, 0xFEB86A60, 0xFFB00302, 0xFFBA3500):
         yield [nested, op, *body]

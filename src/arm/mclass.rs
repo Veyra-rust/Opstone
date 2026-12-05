@@ -89,7 +89,7 @@ pub(super) fn system_register(c: Ctx, w: u32) -> Option<Result<Instruction, Deco
 fn mclass_selector(w: u32, write: bool) -> SystemRegister {
     let low = (w & 255) as u16;
     let bits = ((w >> 10) & 3) as u16;
-    let extended = write && low < 4 && bits % 2 != 0;
+    let extended = write && low < 4 && bits & 1 != 0;
     let key = if extended {
         if bits == 1 {
             low

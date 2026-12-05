@@ -7,6 +7,10 @@ enum Family {
     Gather,
     LowImmediate,
     Interleave,
+    Carry,
+    PredicateNot,
+    PairToScalar,
+    PairToVector,
     PredVector,
     CountPredicate,
     PredScalar,
@@ -160,6 +164,46 @@ pub(super) fn extra(c: Ctx, w: u32, op: u16) -> Option<Result<Instruction, Decod
     let (_, id, name, f) = EXTRA[EXTRA.binary_search_by_key(&op, |s| s.0).ok()?];
     Some(match f {
         Family::PredScalar | Family::PredVector => predicate(c, w, id, name, f),
+        Family::PairToScalar | Family::PairToVector => {
+            let to_vector = f == Family::PairToVector;
+            let lane = ((w >> 4) & 1) as u8;
+            let elem = |n| Operand {
+                value: OperandValue::VectorElement {
+                    reg: q((w >> 13) & 7),
+                    lane: n,
+                },
+                access: if to_vector { RW } else { RD },
+                shift: None,
+            };
+            let a = if to_vector { RD } else { WR };
+            let (r1, r2) = (reg(w & 15, a), reg((w >> 16) & 15, a));
+            let mut i = c.instruction(
+                id,
+                name,
+                if to_vector {
+                    vec![elem(lane + 2), elem(lane), r1, r2]
+                } else {
+                    vec![r1, r2, elem(lane + 2), elem(lane)]
+                },
+            );
+            i.writeback = to_vector;
+            Ok(i)
+        }
+        Family::Carry | Family::PredicateNot => {
+            let ops = if f == Family::Carry {
+                vec![
+                    vector(q((w >> 13) & 7), RW),
+                    vector(q((w >> 17) & 7), RD),
+                    vector(q((w >> 1) & 7), RD),
+                ]
+            } else {
+                vec![]
+            };
+            let mut i = c.instruction(id, name, ops);
+            i.writeback = f == Family::Carry;
+            i.vector_predicable = true;
+            Ok(i)
+        }
         Family::CountPredicate => {
             let mut i = c.instruction(id, name, vec![reg((w >> 16) & 15, RD)]);
             i.vector_predicable = true;

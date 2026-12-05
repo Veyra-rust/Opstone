@@ -90,7 +90,9 @@ pub(super) fn decode(c: Ctx, w: u32) -> Result<Instruction, DecodeError> {
         i.zero_displacement = !up && !register;
         i
     } else if w >> 28 == 15 {
-        if simd::invalid_neon_conversion(c, w) {
+        // In the unconditional 011 encoding space register-offset memory
+        // hints require bit 4 clear. Scalar DSP uses bit 4 only with a predicate.
+        if w & 0xfe00_0010 == 0xf600_0010 || simd::invalid_neon_conversion(c, w) {
             return Err(c.invalid());
         }
         simd::decode(c, w)

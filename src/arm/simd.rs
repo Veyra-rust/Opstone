@@ -16,6 +16,7 @@ enum Kind {
     OddGpr,
     ScaleMve,
     ScaleNeon,
+    PowerTwo,
 }
 
 struct Spec {
@@ -63,6 +64,7 @@ pub(super) fn record(c: Ctx, w: u32, opcode: u16, recipe: usize) -> Option<Instr
             }
             Kind::OddGpr if n <= 10 => OperandValue::Register(gpr(n + 1)),
             Kind::OddGpr => return None,
+            Kind::PowerTwo => OperandValue::Immediate(1 << n),
             Kind::ScaleMve => OperandValue::Immediate(i64::from(64 - n)),
             Kind::ScaleNeon if n >= 32 => OperandValue::Immediate(i64::from(64 - n)),
             Kind::ScaleNeon => return None,
@@ -169,7 +171,6 @@ pub(super) fn decode(c: Ctx, w: u32) -> Option<Instruction> {
 
 /// MVE has priority over overlapping Thumb-2 and Advanced SIMD encodings.
 pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
-    let c = Ctx { cc: None, ..c };
     crate::tablegen::traverse(
         include_bytes!("simd/MVE32.bin"),
         w,
@@ -178,6 +179,11 @@ pub(super) fn mve(c: Ctx, w: u32) -> Option<Result<Instruction, DecodeError>> {
             if !tables::valid_mve_regs(op, recipe, w) {
                 return None;
             }
+            let c = if mve::scalar_predicable(op) {
+                c
+            } else {
+                Ctx { cc: None, ..c }
+            };
             if let Some(extra) = mve::extra(c, w, op) {
                 return Some(extra);
             }

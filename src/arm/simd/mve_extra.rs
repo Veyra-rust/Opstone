@@ -7,6 +7,8 @@ const EXTRA: &[(u16,Id,&str,Family)] = &[
     (962, Id::DLSTP, "dlstp.8", Family::Loop),
     (963, Id::LCTP, "lctp", Family::Loop),
     (964, Id::LETP, "letp", Family::Loop),
+    (999, Id::VADC, "vadc.i32", Family::Carry),
+    (1000, Id::VADCI, "vadci.i32", Family::Carry),
     (1047, Id::VCMP, "vcmp.f16", Family::PredVector),
     (1048, Id::VCMP, "vcmp.f16", Family::PredScalar),
     (1049, Id::VCMP, "vcmp.f32", Family::PredVector),
@@ -115,6 +117,9 @@ const EXTRA: &[(u16,Id,&str,Family)] = &[
     (1241, Id::VLDRW, "vldrw.u32", Family::VectorImmediate),
     (1242, Id::VLDRW, "vldrw.u32", Family::Gather),
     (1243, Id::VLDRW, "vldrw.u32", Family::Gather),
+    (1369, Id::VMOV, "vmov", Family::PairToVector),
+    (1370, Id::VMOV, "vmov", Family::PairToScalar),
+    (1423, Id::VPNOT, "vpnot", Family::PredicateNot),
     (1425, Id::VPST, "vpst", Family::PredVector),
     (1426, Id::VPT, "vpt.i8", Family::PredVector),
     (1427, Id::VPT, "vpt.i8", Family::PredScalar),
@@ -138,6 +143,8 @@ const EXTRA: &[(u16,Id,&str,Family)] = &[
     (1445, Id::VPT, "vpt.s16", Family::PredScalar),
     (1446, Id::VPT, "vpt.u16", Family::PredVector),
     (1447, Id::VPT, "vpt.u16", Family::PredScalar),
+    (1665, Id::VSBC, "vsbc.i32", Family::Carry),
+    (1666, Id::VSBCI, "vsbci.i32", Family::Carry),
     (1715, Id::VST20, "vst20.16", Family::Interleave),
     (1716, Id::VST20, "vst20.16", Family::Interleave),
     (1717, Id::VST20, "vst20.32", Family::Interleave),
@@ -219,6 +226,10 @@ const EXTRA: &[(u16,Id,&str,Family)] = &[
 #[rustfmt::skip]
 pub(super) fn predicable(op:u16)->bool {
     matches!(op,980..=1161 | 1198..=1363 | 1374..=1424 | 1448..=1714 | 1751..=1793)
+}
+#[rustfmt::skip]
+pub(super) fn scalar_predicable(op:u16)->bool {
+    matches!(op,957..=958 | 965..=979 | 1364..=1373)
 }
 #[rustfmt::skip]
 const STATUS_MEMORY: &[(u16,R)] = &[

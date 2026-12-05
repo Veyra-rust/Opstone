@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract AArch32 register and immediate SIMD recipes from pinned LLVM/Capstone tables."""
+"""Extract native AArch32 SIMD, DSP and status-register recipes from pinned Capstone."""
 import argparse
 from itertools import groupby
 import json
@@ -81,6 +81,12 @@ def extractors(decoder):
     for name, body in re.findall(r"case (\d+): (.*?)return S;", raw, re.S):
         # Whole-instruction conversions use the same extracted D/Q registers
         # and six-bit fractional scale as the handwritten upstream decoders.
+        helper = re.search(r"Decode(QADD|SMLA)Instruction\(MI, insn", body)
+        if helper:
+            fields = (12, 0, 16) if helper[1] == "QADD" else (16, 0, 8, 12)
+            methods[int(name)] = [("GPRnopc", ((bit, 4, 0),)) for bit in fields]
+            methods[int(name)].append(("PredicateOperand", ((28, 4, 0),)))
+            continue
         conversion = re.search(r"Decode(VCVT[QD]|MVEVCVTt1fp)\(MI, insn", body)
         if conversion:
             mve = conversion[1] == "MVEVCVTt1fp"
@@ -178,6 +184,8 @@ def mve_register_guards(methods, recipes, decoder, names):
         recipe = int(ordinal)
         if "DecodeMVEVADCInstruction(" in body:
             lowered[recipe] = [("MQPR", ((bit, 1, 3),)) for bit in (22, 7, 5)]
+        if "DecodeMVEVMOVQtoDReg(" in body or "DecodeMVEVMOVDRegtoQ(" in body:
+            lowered[recipe] = [("MQPR", ((22, 1, 3),))]
         cmp = re.search(
             r"DecodeMVEVCMP_([01])_DecodeRestricted(\w+)PredicateOperand", body
         )
@@ -267,6 +275,12 @@ def mve_layouts(meta, names, loops, status):
         mnemonic = re.sub(r"\$\{[^}]+\}", "", asm.split("\t")[0])
         if uid in loops:
             kind = "LoopUpdate" if op == "t2LEUpdate" else "Loop"
+        elif ins in ("VADC", "VADCI", "VSBC", "VSBCI"):
+            kind = "Carry"
+        elif ins == "VPNOT":
+            kind = "PredicateNot"
+        elif op in ("MVE_VMOV_q_rr", "MVE_VMOV_rr_q"):
+            kind = "PairToVector" if op.endswith("q_rr") else "PairToScalar"
         elif ins == "VCTP":
             kind = "CountPredicate"
         elif ins in ("VPT", "VPST", "VCMP"):
@@ -301,6 +315,15 @@ def mve_layouts(meta, names, loops, status):
         "    matches!(op," + recipe_pattern(sorted(preds)) + ")",
         "}",
     ]
+    scalar_preds = [uid for uid in names if uid in meta and "${p}" in meta[uid][1]]
+    lines.extend(
+        [
+            "#[rustfmt::skip]",
+            "pub(super) fn scalar_predicable(op:u16)->bool {",
+            "    matches!(op," + recipe_pattern(sorted(scalar_preds)) + ")",
+            "}",
+        ]
+    )
     lines.extend(["#[rustfmt::skip]", "const STATUS_MEMORY: &[(u16,R)] = &["])
     lines.extend(f"    ({uid},R::{reg})," for uid, reg in sorted(status.items()))
     lines.append("];")
@@ -411,7 +434,7 @@ def main(checkout):
                 if stem in ("PKHBT", "PKHTB", "SSAT", "USAT", "SSAT16", "USAT16"):
                     media_special[numbers[0]] = stem
                 if re.fullmatch(
-                    r"(?:[SU](?:H|Q)?|Q)(?:ADD(?:8|16)|SUB(?:8|16)|ASX|SAX)|Q(?:D)?(?:ADD|SUB)|SEL|CRC32C?[BHW]|SM(?:LA|UL|U|LS|ML)[A-Z]*|UMAAL|USAD8|USADA8",
+                    r"(?:[SU](?:H|Q)?|Q)(?:ADD(?:8|16)|SUB(?:8|16)|ASX|SAX)|Q(?:D)?(?:ADD|SUB)|SEL|CRC32C?[BHW]|SM(?:LA|UL|U|LS|ML|MU)[A-Z]*|UMAAL|USAD8|USADA8",
                     stem,
                 ):
                     leaves[(numbers[0], numbers[1])] = match[2]
@@ -485,6 +508,7 @@ def main(checkout):
         "tGPROdd",
         "ScaleMve",
         "ScaleNeon",
+        "PowerTwoOperand_0_3",
         "ShiftRight8Imm",
         "ShiftRight16Imm",
         "ShiftRight32Imm",
@@ -540,7 +564,7 @@ def main(checkout):
                 if arg in ("#0", "#8", "#16", "#32"):
                     emitted.append(("Literal" + arg[1:], 0, 1, 255))
                     continue
-                sym = re.fullmatch(r"\$(\w+)(?:\$(lane))?", arg)
+                sym = re.fullmatch(r"\$(\w+)(?:\$(lane|Idx))?", arg)
                 if not sym or sym[1] not in slots:
                     break
                 kind, f, acc, j = slots[sym[1]]
@@ -554,9 +578,9 @@ def main(checkout):
                     a = 3
                 lane = 255
                 if sym[2]:
-                    if "lane" not in slots or slots["lane"][0] != "Immediate":
+                    if sym[2] not in slots or slots[sym[2]][0] != "Immediate":
                         break
-                    lane = slots["lane"][1]
+                    lane = slots[sym[2]][1]
                 if (
                     sym[1] == "rot"
                     and kind == "Immediate"
@@ -611,6 +635,7 @@ def main(checkout):
             "tGPROdd": "OddGpr",
             "ScaleMve": "ScaleMve",
             "ScaleNeon": "ScaleNeon",
+            "PowerTwoOperand_0_3": "PowerTwo",
         }
         ops = ",".join(
             f"(Kind::{names[k]},{f},Access({a}),{lane})" for k, f, a, lane in args
@@ -641,7 +666,7 @@ def main(checkout):
     lines.extend(simd_reg_guards(methods, simd_recipes, decoder))
     lines.extend(mve_register_guards(methods, mve_recipes, decoder, mve_names))
     (OUT / "tables.rs").write_text("\n".join(lines) + "\n")
-    print(f"{len(records)} SIMD opcode/recipe pairs, {len(specs)} distinct records")
+    print(f"{len(records)} SIMD/DSP opcode/recipe pairs, {len(specs)} distinct records")
 
 
 if __name__ == "__main__":

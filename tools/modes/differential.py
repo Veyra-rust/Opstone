@@ -244,6 +244,8 @@ def oracle_record(cs, insn, mode_name):
             "sysenter",
             "syscall",
             "bkpt",
+            "trap",
+            "__brkdiv0",
             "udf",
         )
     ):
@@ -251,7 +253,7 @@ def oracle_record(cs, insn, mode_name):
     elif cs.CS_GRP_RET in groups or (
         not x86
         and (
-            m == "bx"
+            m in ("bx", "bxns")
             and ops
             and ops[0]["value"] == "lr"
             or m == "mov"
@@ -275,6 +277,9 @@ def oracle_record(cs, insn, mode_name):
         and (x86 or m in ("b", "bl", "blx", "cbz", "cbnz"))
         else None
     )
+    if not x86 and m in ("bx", "blx", "bxns", "blxns") and ops and ops[0]["value"] == "pc":
+        # The exchange target is the pipelined architectural PC, aligned for ARM.
+        target = (insn.address + (4 if mode_name.startswith("thumb") else 8)) & 0xfffffffc
     if target is not None:
         target &= (1 << 64) - 1
     r = dict(

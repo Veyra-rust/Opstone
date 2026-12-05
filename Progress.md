@@ -23,10 +23,10 @@ The following counts use valid ARM and Thumb records in the native reference's l
 
 | Mode | Valid in Capstone 6 | Exact records | Both decoded, fields or text differ | Opstone did not decode |
 | --- | ---: | ---: | ---: | ---: |
-| A32 | 7,561 | 7,063 | 6 | 492 |
-| Thumb and Thumb-2 | 11,808 | 10,654 | 136 | 1,018 |
+| A32 | 7,561 | 7,437 | 6 | 118 |
+| Thumb and Thumb-2 | 11,808 | 11,569 | 0 | 239 |
 
-The scalar suite matched all 7,904 cases for register-controlled shifts, indexed multiply, status transfers and exception transfers. Thumb matched all 1,536 upstream records in the selected loop, predicate and transfer families, plus 33,964 focused requests across both byte orders. Remaining gaps include MVE comparisons, conversions, reductions and widening shifts. Some decoded complex vector instructions carry a different rotation operand. [A32 field checks](docs/arm-scalar.md) · [Thumb coverage and stream tests](docs/thumb-mve.md)
+The scalar suite matched all 7,904 cases for register-controlled shifts, indexed multiply, status transfers and exception transfers. Thumb matched all 1,536 upstream records in the selected loop, predicate and transfer families, plus 33,964 focused requests across both byte orders. A later arithmetic and system-register sweep matched 13,648 of 13,648 cases. The broad run matched all jointly decoded Thumb records. Six A32 fixture rows differed in BLX register effects. [A32 field checks](docs/arm-scalar.md) · [Thumb stream tests](docs/thumb-mve.md) · [Arithmetic coverage and remaining families](docs/arm-arithmetic.md)
 
 ## Veyra integration
 
@@ -36,8 +36,8 @@ The scalar suite matched all 7,904 cases for register-controlled shifts, indexed
 
 | Priority | Work remaining | How to verify completion |
 | --- | --- | --- |
-| Next · A32 and Thumb detail | Resolve the remaining mismatches in jointly decoded records, including complex rotations. Record upstream differences in register or predicate metadata with minimal examples. | Compare types, values, register access, text and stream effects independently. |
-| Next · Thumb-2 coverage | Extend the remaining MVE comparisons, fixed-point conversions, reductions and widening shifts. | Rerun both endian modes, the original fixture streams and encoding-boundary mutations for each family. |
+| Next · A32 and Thumb detail | Resolve the remaining mismatches in jointly decoded records, including the BLX access convention. Record upstream differences in register or predicate metadata with minimal examples. | Compare types, values, register access, text and stream effects independently. |
+| Next · Thumb-2 coverage | Close the remaining unsupported scalar and vector families listed in the arithmetic report. | Rerun both endian modes, the original fixture streams and encoding-boundary mutations for each family. |
 | Downstream · Veyra adoption | Review and land the verified six-mode default patch in Veyra. | Run Veyra’s integration checks again at the revision selected for adoption. |
 | Performance · x86 decoding | Profile operand decoding and register-access construction on x86. On the Apple M4 compiler corpus, x86-64 delivered 4.93 million instructions/s end to end against Capstone’s 5.59 million. | Publish before-and-after decode, format and end-to-end medians on the same corpus and settings. Repeat the opcode and seeded-input comparisons after each optimization. |
 | Later · another architecture | Choose the next instruction set from a concrete consumer workload. Reuse the backend trait, stream iterator, typed errors, formatting interface and differential harness. | Deliver one native backend that builds offline, with pinned reference inputs, field-level fixture results, explicit coverage gaps and a release benchmark. |

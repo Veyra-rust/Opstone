@@ -223,7 +223,9 @@ impl Instruction {
                     }
                 }
                 OperandValue::VectorElement { reg, lane } => {
-                    write!(out, "{}[{lane}]", reg_name(reg))?
+                    write!(out, "{}[", reg_name(reg))?;
+                    number(out, u64::from(lane))?;
+                    out.write_char(']')?
                 }
                 OperandValue::VectorList {
                     first,
@@ -367,7 +369,11 @@ impl Instruction {
                 .shift
                 .filter(|_| self.id != Id::MOV || self.mode != Mode::Arm)
             {
-                write!(out, ", {shift}")?;
+                out.write_str(", ")?;
+                shift.write(
+                    out,
+                    matches!(self.id, Id::PKHBT | Id::PKHTB | Id::SSAT | Id::USAT),
+                )?;
             }
         }
         Ok(())
@@ -436,8 +442,7 @@ impl Instruction {
         if self.id == Id::SVC {
             self.read(R::SP);
         }
-        if !matches!(self.id, Id::IT | Id::VPT) && !(self.id == Id::VCMP && self.vector_predicable)
-        {
+        if !(matches!(self.id, Id::IT | Id::VPT) || self.id == Id::VCMP && self.vector_predicable) {
             if let Some(c) = self.condition.filter(|c| *c != 14) {
                 let pos = self.mnemonic.find('.').unwrap_or(self.mnemonic.len());
                 self.mnemonic.insert_str(pos, CC[c as usize]);
@@ -514,6 +519,11 @@ impl fmt::Display for Instruction {
 }
 impl fmt::Display for Shift {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write(f, false)
+    }
+}
+impl Shift {
+    fn write(&self, out: &mut impl fmt::Write, compact_hex: bool) -> fmt::Result {
         use ShiftKind::*;
         let s = match self.kind {
             Lsl => "lsl",
@@ -523,11 +533,15 @@ impl fmt::Display for Shift {
             Rrx => "rrx",
             Uxtw => "uxtw",
         };
-        f.write_str(s)?;
+        out.write_str(s)?;
         if self.kind != Rrx {
             match self.amount {
-                ShiftAmount::Immediate(n) => write!(f, " #{n}")?,
-                ShiftAmount::Register(r) => write!(f, " {}", reg_name(r))?,
+                ShiftAmount::Immediate(n) if compact_hex => {
+                    out.write_str(" #")?;
+                    number(out, n.into())?;
+                }
+                ShiftAmount::Immediate(n) => write!(out, " #{n}")?,
+                ShiftAmount::Register(r) => write!(out, " {}", reg_name(r))?,
             }
         }
         Ok(())
