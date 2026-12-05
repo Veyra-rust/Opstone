@@ -2,6 +2,8 @@
 
 Opstone decodes AArch64, 32-bit and 64-bit x86, and 32-bit Arm instructions in ARM or Thumb state. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
+[Implementation status and roadmap](Progress.md)
+
 Add Opstone to a Rust project from GitHub.
 
 ```sh
