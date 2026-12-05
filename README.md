@@ -1,6 +1,6 @@
 # Opstone
 
-Opstone decodes AArch64, 32-bit and 64-bit x86, and 32-bit Arm instructions in ARM or Thumb state. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
+Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, and the MOS 6502 family. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
 [Implementation status and roadmap](Progress.md)
 
@@ -15,8 +15,10 @@ cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 | Input mode | Rust decoder |
 | --- | --- |
 | ARM64 or ARM64e | `AArch64::default()` for standard A64 encodings including pointer authentication. Set `apple_proprietary` for the optional Apple encodings. |
+| 16-bit x86 | `X86::new(x86::Mode::X16)` |
 | x86 | `X86::new(x86::Mode::X32)` |
 | x86-64 | `X86::new(x86::Mode::X64)` |
+| MOS 6502, 65C02, W65C02, 65816 | `mos65xx::Mos65xx::default()` selects the 6502. Set `cpu` to choose the processor and 65816 immediate widths. |
 | ARM32 | `Arm::new(arm::Mode::Arm, Endian::Little)` |
 | Thumb and Thumb-2 | `Arm::new(arm::Mode::Thumb, Endian::Little)` |
 
@@ -37,9 +39,11 @@ assert_eq!(records[2].mnemonic(), "movne");
 # Ok::<(), opstone::DecodeError>(())
 ```
 
-`Backend::instructions` advances by the decoded byte size and stops at the first error. Each iterator starts with a fresh Thumb IT state. For manual sequential decoding, pass the same `StreamState` to `decode_next`. When entering in the middle of an IT block, restore state saved at that boundary or replay from the IT instruction. An isolated `decode_one` starts with no incoming predicate. Select `Endian::Big` for big-endian ARM or Thumb instruction bytes. Each backend provides `Display` and `write_operands` for text rendering.
+`Backend::instructions` advances by the decoded byte size and stops at the first error. Each iterator starts with fresh Thumb IT and VPT state. For manual sequential decoding, pass the same `StreamState` to `decode_next`. When entering in the middle of an IT block, restore state saved at that boundary or replay from the IT instruction. An isolated `decode_one` starts with no incoming predicate. Select `Endian::Big` for big-endian ARM or Thumb instruction bytes. Each backend provides `Display` and `write_operands` for text rendering.
 
-The new backends expose public instruction and register IDs from the pinned Capstone revision. Veyra's legacy decoder uses Capstone 5, whose ID numbers and some spellings differ. Adapters can use Opstone's named constants, structured operands, flow and target fields. Veyra can use the native x86 backends for Intel-syntax decoding. For general ARM32 and Thumb-2 inputs, keep the existing fallback for unverified families, including cases where both engines decode an instruction and disagree on its fields. [Multi-mode verification](docs/multimode-results.md)
+For x86, `insn.display_with(x86::Syntax::Att)` renders AT&T syntax and exposes the corresponding operand order. The default is Intel syntax. The native ARM and x86 records follow the pinned Capstone 6 reference. MOS65XX uses Capstone 5.0.9 IDs and addressing modes. [x86 syntax and coverage](docs/x86-syntax.md) · [MOS65XX API and coverage](docs/mos65xx.md)
+
+The Veyra integration patch makes all six of its target modes use Opstone by default. The clean-host package test exercises those modes with Capstone absent. The roadmap tracks residual ARM and Thumb coverage and the broader stable C compatibility work. [Veyra verification](docs/veyra.md) · [Roadmap](Progress.md)
 
 ## AArch64 API
 

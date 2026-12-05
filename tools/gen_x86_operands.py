@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Extract instruction metadata, operand recipes and Intel operand order from the pinned tables.
+"""Extract instruction metadata, operand recipes and Intel and AT&T operand orders from the pinned tables.
 
-The Intel writer is evaluated symbolically at generation time by a host C compiler.
+The generated writers are evaluated symbolically at generation time by a host C compiler.
 Operand references, EVEX detail callbacks and constant strings are retained.
 The shipped crate interprets these compact records in safe Rust.
 """
@@ -74,6 +74,7 @@ def generate(ref):
     specs = [(a, b) for a, b in re.findall(r"\{ ENCODING_(\w+), TYPE_(\w+) \}", dec)]
     recipe = [int(v) for v in re.findall(r"\{ /\* \d+ \*/\s*(\d+),", dec)]
     asm = templates(read("X86GenAsmWriter1.inc"), len(recipe))
+    att = templates(read("X86GenAsmWriter.inc"), len(recipe))
     mapping = {}
     for name, pub, r, w, groups, br, ind in re.findall(
         r"\bX86_(\w+), X86_INS_(\w+), \d+,\s*#ifndef CAPSTONE_DIET\s*\{([^}]+)\}, \{([^}]+)\}, \{([^}]+)\}, (\d), (\d)",
@@ -107,7 +108,16 @@ def generate(ref):
         ):
             flow = 5
         mapping[name] = (ids["INS_" + pub], regs(r), regs(w), flow)
+    flag_values = {
+        name: 1 << int(bit)
+        for name, bit in re.findall(
+            r"^X86_((?:EFLAGS|FPU_FLAGS)_\w+) = 1\s*<<\s*(\d+)$", const, re.M
+        )
+    }
+    flag_values.update(ids)
+    insn_flags = {}
     detail = {}
+    access_by_name = {}
     for name, flag, acs in re.findall(
         r"/\* X86_(\w+), X86_INS_\w+:[^\n]*\*/\s*([^,]+),\s*\{([^}]+)\}",
         read("X86MappingInsnOp.inc"),
@@ -116,7 +126,15 @@ def generate(ref):
             (int("AC_READ" in a) + 2 * int("AC_WRITE" in a)) << (2 * i)
             for i, a in enumerate(acs.split(","))
         )
+        insn_flags[name] = sum(
+            flag_values[key] for key in set(re.findall(r"X86_(\w+)", flag))
+        )
         detail[name] = mask
+        access_by_name[name] = [
+            int("AC_READ" in a) + 2 * int("AC_WRITE" in a)
+            for a in acs.split(",")
+            if "CS_AC_" in a
+        ]
     widths = {
         k: int(w)
         for w, k in re.findall(
@@ -150,7 +168,7 @@ def generate(ref):
 
     layouts = {}
     records = bytearray()
-    rel_alias = {}
+    att_indices = bytearray()
     cls = {v[4:].lower(): num for v, num in ids.items() if v.startswith("REG_")}
     cls["st(0)"] = cls["st0"]
     special = (
@@ -217,6 +235,74 @@ def generate(ref):
             t += "@ImplicitOne(0)@"
         lkey = layout(t)
         lay = layouts.setdefault(lkey, len(layouts))
+        # AT&T printer slots resolve to the same structured operands. Record
+        # the projection once here, including exceptional non-reversed forms.
+        ignore = {
+            kinds[k]
+            for k in (
+                "Lit",
+                "TextXmm",
+                "RoundingControl",
+                "Broadcast",
+                "ZeroMask",
+                "Sae",
+            )
+        }
+        public = {}
+        index = 0
+        for k, n in lkey[1]:
+            if k in ignore:
+                continue
+            if k == kinds["ImplicitOne"]:
+                k, n = kinds["One"], 1
+            if k == kinds["ImplicitSt0"]:
+                k, n = kinds["Reg"], cls["st0"]
+            public[k, n] = index
+            index += 1
+        a = (
+            att[uid]
+            .replace("%xmm0", "@TextXmm(0)@")
+            .replace("%", "")
+            .replace("$1", "1")
+        )
+        mnemonic, ops = layout(a)
+        ops = list(ops)
+        if (kinds["One"], 1) not in ops and re.fullmatch(
+            r"(?:SHL|SAL|SHR|SAR|RCL|RCR|ROL|ROR)(?:8|16|32|64)[rm]1", name
+        ):
+            ops.insert(0, (kinds["ImplicitOne"], 0))
+        # The reference reverses the mapping's access array independently of
+        # writer slot order. With an explicit EVEX opmask it puts destination
+        # and mask last if every public operand has a mapping entry.
+        accesses = access_by_name.get(name, [])
+        opmask = any(specs[r * 6 + idx][0] == "WRITEMASK" for idx in range(6))
+        count = sum(k not in ignore for k, _ in ops)
+        att_access = accesses[::-1]
+        if opmask and len(accesses) >= 2 and len(accesses) == count:
+            att_access = accesses[:1:-1] + accesses[:2]
+        detail_index = 0
+        pattern = []
+        for k, n in ops:
+            if k not in ignore:
+                key = (k, n)
+                if k == kinds["ImplicitOne"]:
+                    key = (kinds["One"], 1)
+                if k == kinds["ImplicitSt0"]:
+                    key = (kinds["Reg"], cls["st0"])
+                n = public[key]
+                if not (
+                    k == kinds["Reg"]
+                    and (name.startswith("STOS") or name == "FPNCEST0r")
+                ):
+                    n |= (
+                        att_access[detail_index]
+                        if detail_index < len(att_access)
+                        else 0
+                    ) << 8
+                    detail_index += 1
+            pattern.append((k, n))
+        att_id = layouts.setdefault((mnemonic, tuple(pattern)), len(layouts))
+        att_indices.extend(struct.pack("<H", att_id))
         records.extend(
             struct.pack("<HHHHHBB", pub, r, lay, imp, access, widths.get(name, 0), flow)
         )
@@ -230,7 +316,16 @@ def generate(ref):
         struct.pack("<H", by_name.get(alternatives.get(uids.get(uid)), 0))
         for uid in range(len(recipe))
     )
+    flags = list(
+        dict.fromkeys(insn_flags.get(uids.get(uid), 0) for uid in range(len(recipe)))
+    )
+    assert len(flags) <= 256
+    out["flag_masks.bin"] = b"".join(struct.pack("<Q", v) for v in flags)
+    out["flag_indices.bin"] = bytes(
+        flags.index(insn_flags.get(uids.get(uid), 0)) for uid in range(len(recipe))
+    )
     out["records.bin"] = records
+    out["att_layouts.bin"] = att_indices
     ldata = bytearray()
     off = bytearray()
     for mn, ops in layouts:

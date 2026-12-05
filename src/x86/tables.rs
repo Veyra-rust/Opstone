@@ -26,11 +26,13 @@ pub(super) struct Record {
     pub id: InstructionId,
     pub recipe: &'static [u8],
     pub layout: Layout,
+    pub att: Layout,
     pub read: &'static [u8],
     pub write: &'static [u8],
     pub access: u16,
     pub imm_bits: u16,
     pub flow: Flow,
+    pub flags: u64,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Layout(pub &'static [u8]);
@@ -49,14 +51,27 @@ impl Layout {
 pub(super) fn record(uid: u16) -> Record {
     let r = &RECORDS[usize::from(uid) * 12..];
     let recipe = usize::from(u16_at(r, 2)) * 12;
-    let off = u32_at(OFFSETS, usize::from(u16_at(r, 4)) * 4);
-    let layout = Layout(&LAYOUTS[off..off + 5 + usize::from(LAYOUTS[off + 4]) * 3]);
+    let read_layout = |idx| {
+        let off = u32_at(OFFSETS, usize::from(idx) * 4);
+        Layout(&LAYOUTS[off..off + 5 + usize::from(LAYOUTS[off + 4]) * 3])
+    };
     let imp = &IMPLICIT[usize::from(u16_at(IMPLICIT_OFFSETS, usize::from(u16_at(r, 6)) * 2))..];
     let read_end = 2 + usize::from(imp[0]) * 2;
+    let flags_at = usize::from(include_bytes!("data/flag_indices.bin")[usize::from(uid)]) * 8;
+    let flags = u64::from_le_bytes(
+        include_bytes!("data/flag_masks.bin")[flags_at..flags_at + 8]
+            .try_into()
+            .expect("generated flag mask"),
+    );
     Record {
+        flags,
         id: InstructionId(u16_at(r, 0)),
         recipe: &RECIPES[recipe..recipe + 12],
-        layout,
+        layout: read_layout(u16_at(r, 4)),
+        att: read_layout(u16_at(
+            include_bytes!("data/att_layouts.bin"),
+            usize::from(uid) * 2,
+        )),
         read: &imp[2..read_end],
         write: &imp[read_end..read_end + usize::from(imp[1]) * 2],
         access: u16_at(r, 8),
@@ -73,7 +88,7 @@ pub(super) fn record(uid: u16) -> Record {
 }
 pub(super) fn width(reg: Register, mode: Mode) -> u16 {
     let table = match mode {
-        Mode::X32 => include_bytes!("data/regwidth32.bin"),
+        Mode::X16 | Mode::X32 => include_bytes!("data/regwidth32.bin"),
         Mode::X64 => include_bytes!("data/regwidth64.bin"),
     };
     u16::from(table[usize::from(reg.0)]) * 8

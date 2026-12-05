@@ -34,9 +34,9 @@ def mode(arch, options):
             "be" if "CS_MODE_BIG_ENDIAN" in options else ""
         )
     modes = set(options) & {"CS_MODE_16", "CS_MODE_32", "CS_MODE_64"}
-    if len(modes) != 1 or "CS_MODE_16" in modes:
+    if len(modes) != 1:
         return None
-    return "x32" if "CS_MODE_32" in modes else "x64"
+    return "x" + modes.pop().removeprefix("CS_MODE_")
 
 
 def sources(ref, omitted, random_count):
@@ -68,7 +68,7 @@ def sources(ref, omitted, random_count):
             options = tuple(q.get("options", []))
             m = mode(arch, options)
             if m is None:
-                omitted["16-bit/ambiguous x86 mode"] += 1
+                omitted["ambiguous x86 mode"] += 1
                 continue
             if case.get("skip"):
                 omitted["upstream-skipped YAML cases"] += 1
@@ -141,7 +141,7 @@ def load_capstone(ref, build):
 def handle(cs, mode_name, options):
     if mode_name.startswith("x"):
         arch = cs.CS_ARCH_X86
-        bits = cs.CS_MODE_32 if mode_name == "x32" else cs.CS_MODE_64
+        bits = {"x16": cs.CS_MODE_16, "x32": cs.CS_MODE_32, "x64": cs.CS_MODE_64}[mode_name]
     else:
         arch = cs.CS_ARCH_ARM
         bits = cs.CS_MODE_THUMB if mode_name.startswith("thumb") else cs.CS_MODE_ARM

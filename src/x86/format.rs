@@ -6,7 +6,7 @@ use super::{
 };
 use std::fmt;
 
-fn num(f: &mut impl fmt::Write, n: u64) -> fmt::Result {
+pub(super) fn num(f: &mut impl fmt::Write, n: u64) -> fmt::Result {
     if n > 9 {
         write!(f, "{n:#x}")
     } else {
@@ -74,7 +74,14 @@ fn mem(
         }
     }
     if m.base.is_none() && index.is_none() {
-        num(f, mask(m.displacement, ins.mode.bits()) as u64)?
+        num(
+            f,
+            if m.displacement < 0 {
+                mask(m.displacement, ins.mode.bits())
+            } else {
+                m.displacement
+            } as u64,
+        )?
     } else if m.displacement != 0 {
         f.write_str(if m.displacement < 0 { " - " } else { " + " })?;
         num(f, m.displacement.unsigned_abs())?

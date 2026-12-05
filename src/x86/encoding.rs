@@ -24,6 +24,8 @@ const EVEX_B: u16 = 1 << 13;
 
 pub(super) struct Encoding {
     pub uid: u16,
+    pub prefix: [u8; 4],
+    pub opcode_bytes: [u8; 4],
     pub map: u8,
     pub opcode: u8,
     /// Offset of the ModR/M byte or the first operand after the opcode.
@@ -87,6 +89,7 @@ struct Prefixes {
     addr_size: bool,
     segment: Option<Register>,
     ds_prefix: bool,
+    segment_byte: u8,
     vector: Option<Vector>,
 }
 
@@ -116,6 +119,7 @@ impl Prefixes {
                     // keeps the first effective override if more follow.
                     if !long || p.segment.is_none() {
                         p.ds_prefix = b == 0x3e;
+                        p.segment_byte = b;
                     }
                     if !long || (b >= 0x64 && p.segment.is_none()) {
                         p.segment = Some(match b {
@@ -299,8 +303,12 @@ fn trailing_opcode(input: &Input<'_>, addr_bits: u16) -> Result<u8, DecodeError>
     input.at(end)
 }
 
-fn legacy_attrs(p: &Prefixes, map: u8, op: u8) -> u16 {
-    let mut attrs = if p.op_size { OPSIZE } else { 0 } | if p.addr_size { ADSIZE } else { 0 };
+fn legacy_attrs(p: &Prefixes, map: u8, op: u8, mode: Mode) -> u16 {
+    let mut attrs = if p.op_size && mode != Mode::X16 {
+        OPSIZE
+    } else {
+        0
+    } | if p.addr_size { ADSIZE } else { 0 };
     if map != 0 || op == 0x90 && p.repeat == 0xf3 {
         attrs |= match p.repeat {
             0xf2 => F2,
@@ -337,12 +345,20 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
     };
     let long = mode == Mode::X64;
     let (mut p, first) = Prefixes::read(&mut input, long)?;
+    let start = input.pos - 1;
+    let prefix = [
+        0,
+        p.segment_byte,
+        if p.op_size { 0x66 } else { 0 },
+        if p.addr_size { 0x67 } else { 0 },
+    ];
     let vector = p.read_vector(first, long, &mut input)?;
-    let addr_bits = match (long, p.addr_size) {
-        (true, false) => 64,
-        (false, true) => 16,
+    let addr_bits = match (mode, p.addr_size) {
+        (Mode::X64, false) => 64,
+        (Mode::X16, false) | (Mode::X32, true) => 16,
         _ => 32,
     };
+    let prefix_end = input.pos;
     let (map, opcode) = if let Some(v) = &p.vector {
         (v.map, input.take()?)
     } else if first == 0x0f {
@@ -358,13 +374,16 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
     let mut attrs = p
         .vector
         .as_ref()
-        .map_or_else(|| legacy_attrs(&p, map, opcode), |v| v.attrs);
+        .map_or_else(|| legacy_attrs(&p, map, opcode, mode), |v| v.attrs);
     if long {
         attrs |= LONG;
     }
     let rex_w = p.rex & 8 != 0;
     if rex_w {
         attrs = (attrs | REX_W) & !ADSIZE;
+    }
+    if mode == Mode::X16 && (map, opcode) == (0, 0xe3) {
+        attrs ^= ADSIZE;
     }
     let rex_ret = long && rex_w && map == 0 && matches!(opcode, 0xc2 | 0xc3);
     if rex_ret {
@@ -385,6 +404,12 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
         if p.op_size {
             attrs |= OPSIZE;
         }
+        if mode == Mode::X16 {
+            attrs ^= ADSIZE;
+            if map == 0 {
+                attrs ^= OPSIZE;
+            }
+        }
     }
     let force_reg = !vector && map == 1 && (0x20..=0x23).contains(&opcode);
     let select = |attrs, op| decision(map, attrs, op, &input, force_reg);
@@ -396,7 +421,7 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
                 has_modrm = has;
             }
         }
-    } else if !absolute && p.op_size && !rex_ret && attrs & OPSIZE == 0 {
+    } else if !absolute && ((mode == Mode::X16) ^ p.op_size) && !rex_ret && attrs & OPSIZE == 0 {
         if let Ok((other, has)) = select(attrs | OPSIZE, opcode) {
             if table::EQUIV16.binary_search(&(uid, other)).is_ok() {
                 uid = other;
@@ -411,8 +436,19 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
     }
     let v = p.vector.as_ref();
     let base_ext = (p.rex & 1) << 3;
+    let mut opcode_bytes = [0; 4];
+    if vector {
+        let raw = &bytes[start..prefix_end];
+        opcode_bytes[..raw.len()].copy_from_slice(raw);
+    } else if map != 0 {
+        opcode_bytes[..2].copy_from_slice(&[0x0f, opcode]);
+    } else {
+        opcode_bytes[0] = opcode;
+    }
     Ok(Encoding {
         uid,
+        prefix,
+        opcode_bytes,
         map,
         opcode,
         pos: input.pos,
@@ -427,7 +463,7 @@ pub(super) fn identify(bytes: &[u8], address: u64, mode: Mode) -> Result<Encodin
         rounding: v.map_or(0, |v| v.rounding),
         op_bits: if rex_w {
             64
-        } else if p.op_size {
+        } else if (mode == Mode::X16) ^ p.op_size {
             16
         } else {
             32

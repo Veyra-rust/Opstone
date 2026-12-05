@@ -180,10 +180,12 @@ fn arm_record(i: arm::Instruction) -> String {
     )
 }
 
-fn x86_record(i: x86::Instruction, mode: x86::Mode) -> String {
+fn x86_record(i: x86::Instruction, mode: x86::Mode, syntax: x86::Syntax) -> String {
     let name = |r: x86::Register| r.name_in(mode);
     let mut ops = Vec::new();
-    for op in &i.operands {
+    let view = i.display_with(syntax);
+    let (read, written) = view.registers_access();
+    for op in view.operands() {
         let (kind, value) = match op.value {
             x86::OperandValue::Register(r) => ("reg", optional_str(name(r))),
             x86::OperandValue::Immediate(n) => ("imm", n.to_string()),
@@ -204,18 +206,39 @@ fn x86_record(i: x86::Instruction, mode: x86::Mode) -> String {
             op.width, op.access.0, optional(op.broadcast), op.zero_masking
         ));
     }
+    let e = i.encoding;
+    let encoding = format!(
+        r#"{{"prefix":{:?},"opcode":{:?},"rex":{},"modrm":{},"sib":{},"sib_base":{},"sib_index":{},"sib_scale":{},"disp":{},"modrm_offset":{},"disp_offset":{},"disp_size":{},"imm_offset":{},"imm_size":{},"eflags":{},"avx_cc":{},"xop_cc":{}}}"#,
+        e.prefix,
+        e.opcode,
+        e.rex,
+        e.modrm,
+        e.sib,
+        optional_str(e.sib_base.and_then(name)),
+        optional_str(e.sib_index.and_then(name)),
+        e.sib_scale,
+        e.displacement,
+        e.modrm_offset,
+        e.disp_offset,
+        e.disp_size,
+        e.imm_offset,
+        e.imm_size,
+        e.flags,
+        e.avx_cc,
+        e.xop_cc
+    );
     format!(
-        r#"{{"id":{},"size":{},"text":{},"operands":[{}],"read":{},"write":{},"flow":"{}","target":{},"flags":{},"sae":{},"rounding":{}}}"#,
+        r#"{{"id":{},"size":{},"text":{},"operands":[{}],"read":{},"write":{},"flow":"{}","target":{},"flags":{},"sae":{},"rounding":{},"encoding":{encoding}}}"#,
         i.id.0,
         i.size,
-        quote(&i.to_string()),
+        quote(&view.to_string()),
         ops.join(","),
-        regs(i.registers_read.iter().copied().map(name)),
-        regs(i.registers_written.iter().copied().map(name)),
+        regs(read.iter().copied().map(name)),
+        regs(written.iter().copied().map(name)),
         flow_name(i.flow),
         optional(i.target),
         i.updates_flags,
-        i.suppress_all_exceptions,
+        view.suppress_all_exceptions(),
         optional(i.rounding.map(|m| m as u8))
     )
 }
@@ -289,13 +312,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                     .with_v8(flags.contains(&"v8"));
                 response(arm, &bytes, addr, stream, arm_record)
             }
-            "x32" | "x64" => {
-                let m = if mode == "x32" {
-                    x86::Mode::X32
-                } else {
-                    x86::Mode::X64
+            "x16" | "x32" | "x64" => {
+                let m = match mode {
+                    "x16" => x86::Mode::X16,
+                    "x32" => x86::Mode::X32,
+                    _ => x86::Mode::X64,
                 };
-                response(x86::X86::new(m), &bytes, addr, stream, |i| x86_record(i, m))
+                let syntax = if flags.contains(&"att") {
+                    x86::Syntax::Att
+                } else {
+                    x86::Syntax::Intel
+                };
+                response(x86::X86::new(m), &bytes, addr, stream, |i| {
+                    x86_record(i, m, syntax)
+                })
             }
             _ => return Err("unknown architecture mode".into()),
         };

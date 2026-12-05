@@ -4,7 +4,7 @@ use super::{encoding::Encoding, push_reg, Instruction, InstructionId as Id, Mode
 use std::borrow::Cow;
 
 pub(super) fn apply(ins: &mut Instruction, e: &Encoding, id: Id) {
-    if ins.mode == Mode::X32
+    if ins.mode != Mode::X64
         && matches!(
             id,
             Id::LODSB
@@ -71,14 +71,21 @@ pub(super) fn apply(ins: &mut Instruction, e: &Encoding, id: Id) {
         _ => "",
     };
     if string && !repeat.is_empty() {
-        let count = if ins.mode == Mode::X64 {
-            R::RCX
-        } else {
-            R::ECX
+        let count = match ins.mode {
+            Mode::X16 => R::CX,
+            Mode::X32 => R::ECX,
+            Mode::X64 => R::RCX,
         };
         push_reg(&mut ins.registers_read, count);
         push_reg(&mut ins.registers_written, count);
     }
+    ins.encoding.prefix[0] = if e.lock {
+        0xf0
+    } else if !repeat.is_empty() {
+        e.repeat
+    } else {
+        0
+    };
     let lock = if e.lock { "lock " } else { "" };
     let notrack = if e.ds_prefix && matches!(id, Id::CALL | Id::JMP) {
         "notrack "

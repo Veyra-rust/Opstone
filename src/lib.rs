@@ -4,6 +4,7 @@ use std::{error::Error, fmt, iter::FusedIterator};
 
 pub mod aarch64;
 pub mod arm;
+pub mod mos65xx;
 mod tablegen;
 pub mod x86;
 pub use aarch64::{AArch64, Instruction};

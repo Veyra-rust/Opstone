@@ -1,6 +1,6 @@
 # Opstone progress and roadmap
 
-**Status on 5 December 2026.** Opstone ships three native Rust backends. AArch64 has a passing example for every opcode in the pinned decoder. Both x86 modes match the tested Intel-syntax records. AArch32 matches all 42 ARM and 45 Thumb instructions in the compiler samples. Its largest remaining coverage gap is Thumb-2.
+**Status on 5 December 2026.** Opstone ships four native Rust backends. AArch64 has a passing example for every opcode in the pinned decoder. All three x86 modes match the tested Intel and AT&T records. AArch32 matches all 42 ARM and 45 Thumb instructions in the compiler samples. Its largest remaining coverage gap is Thumb-2.
 
 The original AArch64, Intel x86 and compiled-stream baselines cover Opstone `c9a7507` against Capstone `3fac3cf`. The ARM fixture table includes the later scalar and Thumb changes. The library builds offline with zero Cargo dependencies. Opstone owns the Rust decoding and formatting code. The checked-in tables derive from attributed Capstone and LLVM sources. [Measured Opstone revision](https://github.com/Veyra-rust/Opstone/commit/c9a7507754681b9ecfea0cf63585596555b61788) · [Attribution](NOTICE)
 
@@ -10,7 +10,8 @@ The original AArch64, Intel x86 and compiled-stream baselines cover Opstone `c9a
 | --- | --- | --- |
 | Shared API | Decode one instruction at a virtual address or iterate over a byte slice. Read typed operands and register access directly, or render text separately. | All 326 instructions in the four compiled A32, Thumb and x86 streams matched on every compared field and on text. |
 | AArch64, including ARM64e instructions | Base A64, pointer authentication, FP, NEON, SVE/SVE2, SME/SME2 and opt-in Apple encodings. Records preserve canonical and alias IDs. | All 6,815 decoder opcodes had a witness. All 822,363 public comparisons and 788,288 raw decoder comparisons matched. |
-| x86-32 and x86-64 | Variable-length decoding, Intel formatting, branch targets, register access and EVEX operand details. | All 6,346 valid upstream fixture records, 23,181 mode/opcode examples and 500,000 seeded input windows matched. |
+| x86-16, x86-32 and x86-64 | Intel and AT&T syntax, variable-length decoding, raw encoding details, operand and register access. | All 290,608 mode/syntax comparisons matched pinned Capstone 6. The distinct 5.0.9 status, size and text run matched 288,967 of 290,508. [Corpora and differences](docs/x86-syntax.md) |
+| MOS65XX | 6502, 65C02, W65C02 and 65816. Configurable M/X widths, typed operands, ordered register effects and Motorola hex syntax. | 106,516 stable C API comparisons matched 5.0.9, including all opcode bytes, truncated buffers and option changes. [Coverage and performance](docs/mos65xx.md) |
 | AArch32 in ARM and Thumb state | Little- and big-endian input, scalar and vector operands, ARM/Thumb branches and per-stream Thumb IT predicates. | All 59,392 candidate 16-bit Thumb encodings matched on acceptance, size, ID and text in the default profile. The broader ARM and Thumb results below include structured detail. |
 
 The exact AArch64 and multi-mode checks use different corpora. Each report records which fields were compared, how rejections were counted and how to reproduce the run. [AArch64 coverage](docs/results.md) · [ARM, Thumb and x86 coverage](docs/multimode-results.md)

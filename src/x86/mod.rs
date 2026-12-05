@@ -1,4 +1,6 @@
-//! Native IA-32 and x86-64 decoding with Intel operand order.
+//! Native x86 decoding with Intel and AT&T assembly rendering.
+mod att;
+pub use att::{FormattedInstruction, Syntax};
 mod encoding;
 mod format;
 mod ids;
@@ -13,12 +15,14 @@ use tables::{printer as p, Layout};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
+    X16,
     X32,
     X64,
 }
 impl Mode {
     fn bits(self) -> u16 {
         match self {
+            Self::X16 => 16,
             Self::X32 => 32,
             Self::X64 => 64,
         }
@@ -92,6 +96,30 @@ impl RoundingMode {
         }
     }
 }
+/// Byte offsets and x86 encoding detail. Offsets and sizes are in bytes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct EncodingInfo {
+    /// Normalized lock/repeat, segment, operand-size and address-size groups.
+    pub prefix: [u8; 4],
+    /// Reference opcode representation. VEX/XOP/EVEX store the vector prefix.
+    pub opcode: [u8; 4],
+    pub rex: u8,
+    pub modrm: u8,
+    pub sib: u8,
+    pub sib_index: Option<Register>,
+    pub sib_base: Option<Register>,
+    pub sib_scale: u8,
+    pub displacement: i64,
+    pub modrm_offset: u8,
+    pub disp_offset: u8,
+    pub disp_size: u8,
+    pub imm_offset: u8,
+    pub imm_size: u8,
+    /// Capstone EFLAGS effects, or the x87 status effects for an FPU opcode.
+    pub flags: u64,
+    pub avx_cc: u8,
+    pub xop_cc: u8,
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Instruction {
     pub address: u64,
@@ -107,8 +135,13 @@ pub struct Instruction {
     pub address_size: u16,
     /// True for a decoded LOCK prefix.
     pub locked: bool,
+    pub encoding: EncodingInfo,
+    raw_opcode: u16,
     name: Cow<'static, str>,
     layout: Layout,
+    att: Layout,
+    implicit_read: u8,
+    implicit_written: u8,
     mode: Mode,
     /// Explicit embedded rounding mode, when the instruction supplies one.
     pub rounding: Option<RoundingMode>,
@@ -118,6 +151,11 @@ pub struct Instruction {
 impl Instruction {
     pub fn size(&self) -> usize {
         usize::from(self.size)
+    }
+
+    /// Internal opcode in the pinned revision's generated instruction table.
+    pub fn raw_opcode(&self) -> u16 {
+        self.raw_opcode
     }
 
     pub fn mnemonic(&self) -> &str {
@@ -141,7 +179,13 @@ fn mem_width(p: u8, first: u16, id: InstructionId, mode: Mode) -> u16 {
     match p {
         p::i8mem | p::SrcIdx8 | p::DstIdx8 | p::MemOffs8 => 8,
         p::i16mem | p::SrcIdx16 | p::DstIdx16 | p::MemOffs16 => 16,
-        p::f32mem if matches!(id, InstructionId::FLDENV | InstructionId::FNSTENV) => 224,
+        p::f32mem if matches!(id, InstructionId::FLDENV | InstructionId::FNSTENV) => {
+            if mode == Mode::X16 {
+                112
+            } else {
+                224
+            }
+        }
         p::f32mem | p::i32mem | p::SrcIdx32 | p::DstIdx32 | p::MemOffs32 => 32,
         p::f64mem | p::i64mem | p::SrcIdx64 | p::DstIdx64 | p::MemOffs64 => 64,
         p::f80mem => 80,
@@ -159,7 +203,11 @@ fn mem_width(p: u8, first: u16, id: InstructionId, mode: Mode) -> u16 {
                     | InstructionId::LIDT
             ) =>
         {
-            mode.bits() + 16
+            if mode == Mode::X16 && !matches!(id, InstructionId::LCALL | InstructionId::LJMP) {
+                48
+            } else {
+                mode.bits() + 16
+            }
         }
         p::opaquemem if id == InstructionId::JMP && mode == Mode::X32 => 48,
         p::anymem => match id {
@@ -195,7 +243,7 @@ fn implicit(
             let reg = R(u16::from_le_bytes([b[0], b[1]]));
             match reg {
                 R::RAX | R::RCX | R::RDX
-                    if mode == Mode::X32 && matches!(name, "rdtsc" | "rdtscp") =>
+                    if mode != Mode::X64 && matches!(name, "rdtsc" | "rdtscp") =>
                 {
                     match reg {
                         R::RAX => R::EAX,
@@ -213,6 +261,41 @@ fn implicit(
                         R::RSP
                     } else {
                         R::RIP
+                    }
+                }
+                R::EIP
+                    if mode == Mode::X16
+                        && (matches!(rec.flow, Flow::Conditional | Flow::Jump)
+                            || matches!(name, "sysenter" | "sysexit")) =>
+                {
+                    R::IP
+                }
+                R::ECX | R::EDX if mode == Mode::X16 && name == "sysexit" => {
+                    if reg == R::ECX {
+                        R::CX
+                    } else {
+                        R::DX
+                    }
+                }
+                R::ESI | R::EDI
+                    if mode == Mode::X16
+                        && e.map == 0
+                        && matches!(e.opcode,0x6c..=0x6f | 0xa4..=0xa7 | 0xaa..=0xaf) =>
+                {
+                    if reg == R::ESI {
+                        R::SI
+                    } else {
+                        R::DI
+                    }
+                }
+                R::ESP | R::EBP
+                    if mode == Mode::X16
+                        && matches!(name, "enter" | "leave" | "sysenter" | "sysexit") =>
+                {
+                    if reg == R::ESP {
+                        R::SP
+                    } else {
+                        R::BP
                     }
                 }
                 R::EIP
@@ -260,11 +343,13 @@ impl Backend for X86 {
     fn decode_one(&self, bytes: &[u8], address: u64) -> Result<Instruction, DecodeError> {
         let mode = self.mode;
         let e = encoding::identify(bytes, address, mode)?;
+        let mut raw_opcode = e.uid;
         let mut rec = tables::record(e.uid);
-        let mut input = Reader::new(bytes, address, e.pos);
+        let mut input = Reader::new(bytes, address, &e);
         let slots = operands::slots(&mut input, &e, mode, &rec)?;
         let mut name = Cow::Borrowed(rec.layout.mnemonic());
         let mut id = rec.id;
+        let (mut avx_cc, mut xop_cc) = (0, 0);
         if let Some((stem, marker)) = name.split_once('@') {
             let (call, suffix) = marker.split_once('@').expect("generated predicate marker");
             let (printer, n) = call
@@ -288,15 +373,18 @@ impl Backend for X86 {
                 0
             };
             if uid != 0 {
+                raw_opcode = uid;
                 rec = tables::record(uid);
                 name = Cow::Borrowed(rec.layout.mnemonic());
                 id = rec.id;
             } else {
                 let pred = if printer == "XOPCC" {
+                    xop_cc = (predicate & 7) + 1;
                     ["lt", "le", "gt", "ge", "eq", "neq", "false", "true"]
                         [usize::from(predicate & 7)]
                 } else {
                     let imm = predicate & 31;
+                    avx_cc = imm + 1;
                     if id != InstructionId::VCMP {
                         id = InstructionId(id.0 + u16::from(imm) + 1);
                     }
@@ -311,7 +399,7 @@ impl Backend for X86 {
             }
         }
         let default_imm_width = match mode {
-            Mode::X32 => e.op_bits,
+            Mode::X16 | Mode::X32 => e.op_bits,
             Mode::X64 if e.op_bits == 16 || e.rex & 8 != 0 => 32,
             Mode::X64 => 64,
         };
@@ -334,8 +422,18 @@ impl Backend for X86 {
             updates_flags: false,
             address_size: e.addr_bits,
             locked: e.lock,
+            raw_opcode,
+            encoding: EncodingInfo {
+                flags: rec.flags,
+                avx_cc,
+                xop_cc,
+                ..input.encoding
+            },
             name,
             layout: rec.layout,
+            att: rec.att,
+            implicit_read: 0,
+            implicit_written: 0,
             mode,
             rounding: None,
             suppress_all_exceptions: false,
@@ -388,7 +486,7 @@ impl Backend for X86 {
                         address
                             .wrapping_add(input.pos as u64)
                             .wrapping_add_signed(v) as i64,
-                        mode.bits(),
+                        if mode == Mode::X64 { 64 } else { 32 },
                     );
                     insn.target = Some(target as u64);
                     (
@@ -455,28 +553,38 @@ impl Backend for X86 {
             });
         }
         prefix::apply(&mut insn, &e, rec.id);
-        for op in &insn.operands {
-            match op.value {
-                OperandValue::Register(r) => {
-                    if op.access.0 & 1 != 0 {
-                        push_reg(&mut insn.registers_read, r)
-                    }
-                    if op.access.0 & 2 != 0 {
-                        push_reg(&mut insn.registers_written, r)
-                    }
-                }
-                OperandValue::Memory(m) => {
-                    if let Some(s) = m.segment {
-                        insn.registers_read.push(s)
-                    }
-                    for r in [m.base, m.index].into_iter().flatten() {
-                        push_reg(&mut insn.registers_read, r)
-                    }
-                }
-                _ => (),
-            }
-        }
+        insn.implicit_read = insn.registers_read.len() as u8;
+        insn.implicit_written = insn.registers_written.len() as u8;
+        add_operand_access(
+            &insn.operands,
+            &mut insn.registers_read,
+            &mut insn.registers_written,
+        );
         insn.updates_flags = insn.registers_written.contains(&Register::EFLAGS);
         Ok(insn)
+    }
+}
+
+fn add_operand_access(operands: &[Operand], read: &mut Vec<Register>, written: &mut Vec<Register>) {
+    for op in operands {
+        match op.value {
+            OperandValue::Register(r) => {
+                if op.access.0 & 1 != 0 {
+                    push_reg(read, r)
+                }
+                if op.access.0 & 2 != 0 {
+                    push_reg(written, r)
+                }
+            }
+            OperandValue::Memory(m) => {
+                if let Some(s) = m.segment {
+                    read.push(s)
+                }
+                for r in [m.base, m.index].into_iter().flatten() {
+                    push_reg(read, r)
+                }
+            }
+            _ => (),
+        }
     }
 }

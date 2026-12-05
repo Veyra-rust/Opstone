@@ -9,13 +9,20 @@ pub(super) struct Reader<'a> {
     bytes: &'a [u8],
     address: u64,
     pub pos: usize,
+    pub encoding: super::EncodingInfo,
 }
 impl<'a> Reader<'a> {
-    pub fn new(bytes: &'a [u8], address: u64, pos: usize) -> Self {
+    pub fn new(bytes: &'a [u8], address: u64, e: &Encoding) -> Self {
         Self {
             bytes,
             address,
-            pos,
+            pos: e.pos,
+            encoding: super::EncodingInfo {
+                prefix: e.prefix,
+                opcode: e.opcode_bytes,
+                rex: e.rex,
+                ..Default::default()
+            },
         }
     }
     pub fn invalid(&self) -> DecodeError {
@@ -215,6 +222,8 @@ fn memory(
         mem.index = i;
     } else if rm == 4 {
         let sib = r.take(1)? as u8;
+        r.encoding.sib = sib;
+        r.encoding.sib_scale = 1 << (sib >> 6);
         let b = sib & 7;
         let i = (sib >> 3) & 7;
         mem.scale = 1 << (sib >> 6);
@@ -232,11 +241,13 @@ fn memory(
         } else if i != 4 || e.index_ext != 0 {
             mem.index = gpr(e.addr_bits, i + e.index_ext, e.rex)
         } else if mem.scale != 1
-            || (mem.base.is_none() && mode == Mode::X32)
+            || (mem.base.is_none() && mode != Mode::X64)
             || mem.base.is_some() && b != 4
         {
             mem.index = (e.addr_bits == 64).then_some(R::RIZ);
         }
+        r.encoding.sib_base = mem.base;
+        r.encoding.sib_index = mem.index.filter(|&r| r != R::RIZ && r != R::EIZ);
     } else if rm == 5 && m == 0 {
         displacement = 4;
         if mode == Mode::X64 {
@@ -246,6 +257,8 @@ fn memory(
         mem.base = gpr(e.addr_bits, rm + e.base_ext, e.rex);
     }
     if displacement > 0 {
+        r.encoding.disp_offset = r.pos as u8;
+        r.encoding.disp_size = displacement as u8;
         let value = signed(r.take(displacement)?, displacement);
         mem.displacement = if displacement == 1 {
             value * rm_spec.map_or(1, |p| scale(p[0]))
@@ -253,6 +266,7 @@ fn memory(
             value
         };
     }
+    r.encoding.displacement = mem.displacement;
     Ok(mem)
 }
 pub(super) fn slots(
@@ -274,7 +288,9 @@ pub(super) fn slots(
             super::InstructionId::UD0 | super::InstructionId::UD1
         )
     {
+        r.encoding.modrm_offset = r.pos as u8;
         mrm = r.take(1)? as u8;
+        r.encoding.modrm = mrm;
         if e.map == 1 && !e.vector && (0x20..=0x23).contains(&e.opcode) {
             mrm |= 0xc0
         }
@@ -322,7 +338,7 @@ pub(super) fn slots(
                 Value::Memory(Memory {
                     base: gpr(e.addr_bits, if dst { 7 } else { 6 }, 0),
                     segment: if dst {
-                        (mode == Mode::X32).then_some(R::ES)
+                        (mode != Mode::X64).then_some(R::ES)
                     } else {
                         e.segment
                     },
@@ -363,6 +379,13 @@ pub(super) fn slots(
                 let mut v = if let (enc::IB, Some(n)) = (k, low_nibble.take()) {
                     n
                 } else {
+                    if k == enc::Ia {
+                        r.encoding.disp_offset = r.pos as u8;
+                        r.encoding.disp_size = bytes as u8;
+                    } else {
+                        r.encoding.imm_offset = r.pos as u8;
+                        r.encoding.imm_size = bytes as u8;
+                    }
                     r.take(bytes)?
                 };
                 if matches!(t, ty::XMM | ty::YMM | ty::ZMM) {
@@ -372,13 +395,14 @@ pub(super) fn slots(
                         .ok_or_else(|| r.invalid())?
                 } else if t == ty::MOFFS {
                     spans[i] = 2;
+                    r.encoding.displacement = v;
                     Value::Memory(Memory {
                         segment: e.segment,
                         displacement: v,
                         ..Memory::default()
                     })
                 } else {
-                    if t == ty::REL && k == enc::Iv && mode == Mode::X32 {
+                    if t == ty::REL && k == enc::Iv && mode != Mode::X64 {
                         // This reference path tests the sign bit of the effective
                         // displacement width, separately from the bytes consumed.
                         let sign_bits = e.addr_bits;
