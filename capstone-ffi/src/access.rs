@@ -67,6 +67,17 @@ pub(super) unsafe fn registers(arch: u32, d: &cs_detail) -> (Vec<u16>, Vec<u16>)
                 }
             }
         }
+        14 => {
+            for op in u.bpf.operands.iter().take(usize::from(u.bpf.op_count)) {
+                match op.type_ {
+                    1 => account(op.access, op.__bindgen_anon_1.reg.into()),
+                    4 => account(1, op.__bindgen_anon_1.mem.base),
+                    _ => (),
+                }
+            }
+            reads.sort_unstable();
+            writes.sort_unstable();
+        }
         _ => {}
     }
     (reads, writes)

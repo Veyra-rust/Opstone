@@ -22,6 +22,8 @@ The EVM opcode names, stack effects, fee schedule and groups derive from
 the same release. Its EVM backend credits Nguyen Anh Quynh (2018).
 The WebAssembly opcode names, allocation and operand/group conventions derive
 from the same release. Its WebAssembly backend credits Spike and xwings (2019).
+The classic and extended BPF decoder and name mappings adapt Capstone
+5.0.9's BPF backend by david942j <david942j@gmail.com> (2019).
 The Capstone license below applies to these materials.
 
 Capstone Disassembly Engine, https://www.capstone-engine.org/

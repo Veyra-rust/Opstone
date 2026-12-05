@@ -4,6 +4,7 @@
 mod access;
 #[allow(dead_code, non_camel_case_types, non_upper_case_globals)]
 mod bindings;
+mod bpf;
 mod evm;
 mod mos;
 mod names;
@@ -213,7 +214,7 @@ pub unsafe extern "C" fn cs_option(handle: usize, option: u32, value: usize) -> 
     let mut cfg = lock(&h.config);
     let result = match option {
         1 | 3 if cfg.arch == 13 => OPTION,
-        1 if matches!(cfg.arch, 0 | 1 | 11)
+        1 if matches!(cfg.arch, 0 | 1 | 11 | 14)
             || value == 0
             || (cfg.arch == 3 && matches!(value, 1 | 2 | 4))
             || (cfg.arch == 12 && value == 5) =>
@@ -327,6 +328,7 @@ fn next(
         let minimum = match cfg.arch {
             0 if cfg.mode & 16 != 0 => 2,
             0 | 1 => 4,
+            14 => 8,
             _ => 1,
         };
         if !cfg.skip || remaining.len() < minimum {
@@ -472,6 +474,9 @@ fn name(handle: usize, id: u32, kind: char) -> *const c_char {
                     _ => c"eflags",
                 });
             }
+            if cfg.arch == 14 && cfg.mode & 1 != 0 {
+                return translate::BPF_EXTENDED.lookup(kind, id);
+            }
             translate::names(cfg.arch)?.lookup(kind, id)
         })
         .map_or(ptr::null(), CStr::as_ptr)
@@ -556,7 +561,7 @@ pub unsafe extern "C" fn cs_regs_access(
         return DETAIL;
     }
     info(h, p, |arch, d| {
-        if !matches!(arch, 0 | 1 | 3) {
+        if !matches!(arch, 0 | 1 | 3 | 14) {
             return ARCH;
         }
         let (reads, writes) = access::registers(arch, d);
@@ -576,6 +581,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
             0 => d.arm.op_count,
             1 => d.arm64.op_count,
             11 => 0,
+            14 => d.bpf.op_count,
             12 => d.mos65xx.op_count,
             13 => d.wasm.op_count,
             _ => d.x86.op_count,
@@ -585,6 +591,7 @@ unsafe fn operand_query(h: usize, p: *const cs_insn, kind: u32, occurrence: Opti
                 0 => d.arm.operands.get(i).map(|o| o.type_),
                 1 => d.arm64.operands.get(i).map(|o| o.type_),
                 12 => d.mos65xx.operands.get(i).map(|o| o.type_),
+                14 => d.bpf.operands.get(i).map(|o| o.type_),
                 13 => d.wasm.operands.get(i).map(|o| o.type_),
                 _ => d.x86.operands.get(i).map(|o| o.type_),
             };

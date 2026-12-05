@@ -27,6 +27,7 @@ jobs:
         run: cargo build --release --offline --locked --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
       - name: Check regenerated stable opcode tables
         run: |
+          python3 tools/stable/gen_bpf.py target/capstone-git --check
           python3 tools/stable/gen_wasm.py target/capstone-git --check
           python3 tools/stable/gen_evm.py target/capstone-git --check
           python3 tools/stable/gen_mos65xx.py target/capstone-git --check
@@ -44,11 +45,14 @@ jobs:
           python3 capstone-ffi/tools/check_mos65xx.py
           python3 capstone-ffi/tools/check_evm.py
           python3 capstone-ffi/tools/check_wasm.py
+      - name: Compare BPF opcode and operand records
+        run: python3 capstone-ffi/tools/check_bpf.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: stable-abi-${{ matrix.os }}
           path: |
+            target/stable-abi/bpf/summary.json
             target/stable-abi/clients/*.diff
             target/stable-abi/clients/summary.json
             target/stable-abi/differential/summary.json

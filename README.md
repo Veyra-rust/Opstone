@@ -1,6 +1,6 @@
 # Opstone
 
-Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 family, EVM bytecode and WebAssembly. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
+Opstone decodes AArch64, 16-, 32- and 64-bit x86, AArch32 in ARM or Thumb state, the MOS 6502 family, EVM bytecode, WebAssembly, and classic and extended BPF. Each backend returns owned, architecture-specific Rust records. The library builds offline from checked-in sources and tables with zero Cargo dependencies. The AArch32 backend has partial coverage. [Compatibility results by mode](docs/multimode-results.md)
 
 [Implementation status and roadmap](Progress.md)
 
@@ -18,6 +18,7 @@ cargo add opstone --git https://github.com/Veyra-rust/Opstone.git
 | 16-bit x86 | `X86::new(x86::Mode::X16)` |
 | x86 | `X86::new(x86::Mode::X32)` |
 | x86-64 | `X86::new(x86::Mode::X64)` |
+| BPF | `bpf::Bpf::new(bpf::Mode::Extended, Endian::Little)` or `Mode::Classic`. Both byte orders are supported. |
 | WebAssembly (Capstone 5.0.9 instruction set) | `wasm::Wasm` |
 | EVM (Capstone 5.0.9 instruction set) | `evm::Evm` |
 | MOS 6502, 65C02, W65C02, 65816 | `mos65xx::Mos65xx::default()` selects the 6502. Set `cpu` to choose the processor and 65816 immediate widths. |
