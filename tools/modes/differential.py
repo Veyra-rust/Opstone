@@ -11,7 +11,6 @@ import random
 import subprocess
 import sys
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = "3fac3cfada378a610c23c39cc027df449c27f5be"
@@ -40,6 +39,8 @@ def mode(arch, options):
 
 
 def sources(ref, omitted, random_count):
+    import yaml
+
     for arch in ("ARM", "X86"):
         for path in sorted((ref / "suite/MC" / arch).glob("*.cs")):
             lines = path.read_text().splitlines()
