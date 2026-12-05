@@ -2,26 +2,6 @@
 use super::*;
 #[path = "x86_stable_data.rs"]
 mod data;
-fn masm_hex(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once("0x") {
-        out.push_str(before);
-        let digits = after.bytes().take_while(u8::is_ascii_hexdigit).count();
-        if digits == 0 {
-            out.push_str("0x");
-        } else {
-            if after.as_bytes()[0].is_ascii_alphabetic() {
-                out.push('0');
-            }
-            out.push_str(&after[..digits]);
-            out.push('h');
-        }
-        rest = &after[digits..];
-    }
-    out.push_str(rest);
-    out
-}
 pub(super) fn decode(
     bytes: &[u8],
     pc: u64,
@@ -36,31 +16,15 @@ pub(super) fn decode(
     } else {
         x86::Mode::X64
     };
-    let mut i = x86::X86::new(mode).decode_capstone5(bytes, pc).ok()?;
-    // The 5.x Intel printer treats COMISDrm as a 128-bit memory reference.
-    if i.raw_opcode() == 713 && syntax != 2 {
-        if let Some(op) = i.operands.get_mut(1) {
-            op.width = 128;
-        }
-    }
+    let i = crate::callback_print::x86::instruction(bytes, pc, mode, syntax)?;
     let display = i.display_with(if syntax == 2 {
         x86::Syntax::Att
     } else {
         x86::Syntax::Intel
     });
     let m = display.mnemonic();
-    let mut args = String::new();
-    display.write_operands(&mut args).ok()?;
+    let args = crate::callback_print::x86::operand_text(&i, mode, syntax, unsigned);
     let mut operands = display.operands();
-    if syntax == 2 && matches!(i.id, x86::InstructionId::MOV | x86::InstructionId::MOVABS) {
-        for op in &operands {
-            if let x86::OperandValue::Immediate(v) = op.value {
-                if v < 0 {
-                    args = args.replace(&format!("$0x{:x}", v as u64), &format!("${}", v as u64));
-                }
-            }
-        }
-    }
     let code = i.encoding.opcode[0];
     if syntax == 2
         && operands.len() == 1
@@ -109,53 +73,22 @@ pub(super) fn decode(
     if matches!(i.id, x86::InstructionId::LCALL | x86::InstructionId::LJMP) && operands.len() == 2 {
         operands[1].width = 32;
     }
-    if unsigned {
-        for op in &mut operands {
-            let x86::OperandValue::Immediate(value) = &mut op.value else {
-                continue;
-            };
-            if *value >= 0 {
-                continue;
-            }
-            let abs = value.unsigned_abs();
-            let spelling = if abs > 9 {
-                format!("-0x{abs:x}")
-            } else {
-                format!("-{abs}")
-            };
-            let marker = if syntax == 2 {
-                format!("${spelling}")
-            } else {
-                spelling
-            };
-            let Some(pos) = args.rfind(&marker) else {
-                continue;
-            };
-            let bits = if syntax == 2 {
-                op.width
-            } else if i.operands.len() > 1 {
-                i.operands[0].width
-            } else {
-                64
-            };
-            let v = if (1..64).contains(&bits) {
-                (*value as u64) & ((1u64 << bits) - 1)
-            } else {
-                *value as u64
-            };
-            let positive = if syntax == 2 {
-                format!("$0x{v:x}")
-            } else {
-                format!("0x{v:x}")
-            };
-            args.replace_range(pos..pos + marker.len(), &positive);
-            if syntax == 2 {
-                *value = v as i64;
+    if unsigned
+        && syntax == 2
+        && i.target.is_none()
+        && !matches!(i.id, x86::InstructionId::MOV | x86::InstructionId::MOVABS)
+    {
+        // The AT&T printer masks negative immediates by the declared opcode
+        // width. Intel updates only the emitted text.
+        if let Some(width @ 1..=63) = i.immediate_width() {
+            for op in &mut operands {
+                if let x86::OperandValue::Immediate(n) = &mut op.value {
+                    if *n < 0 {
+                        *n &= (1i64 << width) - 1;
+                    }
+                }
             }
         }
-    }
-    if syntax == 4 {
-        args = masm_hex(&args);
     }
     let mut r = Record::new(
         X86.id(i.id.name()?).or_else(|| X86.id(&m))?,

@@ -62,6 +62,7 @@ macro_rules! emit {
 mod dsp;
 mod mcus;
 mod mips_sparc;
+pub(crate) mod x86;
 mod numeric;
 mod bpf;
 mod m680x;
@@ -134,7 +135,7 @@ pub(super) fn render(
     slot: &mut cs_insn,
 ) -> bool {
     let arch = cfg.arch;
-    if !matches!(arch, 2 | 4..=17) {
+    if !matches!(arch, 2..=17) {
         return false;
     }
     let mut out = Stream {
@@ -148,6 +149,7 @@ pub(super) fn render(
         4 => dsp::powerpc(&mut out, cfg, r, bytes, slot),
         6 => dsp::systemz(&mut out, bytes, slot.address),
         9 => dsp::c64x(&mut out, cfg, bytes, slot.address),
+        3 => x86::render(&mut out, cfg, r, bytes, slot.address),
         2 | 5 => mips_sparc::render(&mut out, cfg, bytes, slot.address),
         7 | 15 => numeric::render(&mut out, cfg, r, bytes, slot.address),
         10 => m680x::render(&mut out, cfg, r),

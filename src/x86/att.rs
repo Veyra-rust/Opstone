@@ -15,6 +15,36 @@ pub enum Syntax {
     Att,
 }
 
+/// Numeric rendering selected by the instruction's assembly template.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImmediateStyle {
+    Operand,
+    UnsignedByte,
+    Address,
+}
+
+/// A selected assembly token, with template constants distinguished from
+/// register fields and immediates encoded in the instruction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AssemblyPart {
+    Literal(&'static str),
+    Register {
+        name: &'static str,
+        fixed: bool,
+    },
+    Immediate {
+        value: i64,
+        width: u16,
+        style: ImmediateStyle,
+    },
+    Memory {
+        value: Memory,
+        prefix: &'static str,
+        absolute_offset: bool,
+        fixed_es: bool,
+    },
+}
+
 /// Borrowed assembly view. The underlying instruction keeps Intel operand order.
 pub struct FormattedInstruction<'a> {
     instruction: &'a Instruction,
@@ -148,6 +178,74 @@ impl<'a> FormattedInstruction<'a> {
                 .att
                 .ops()
                 .any(|(p, _)| matches!(p, p::RoundingControl | p::Sae)),
+        }
+    }
+
+    /// Visit operands and literal spans in this syntax's printing order.
+    pub fn visit_assembly(&self, mut visit: impl FnMut(AssemblyPart)) {
+        let i = self.instruction;
+        let att = self.syntax == Syntax::Att;
+        let mut ordered = i.operands.iter();
+        for (kind, n) in (if att { i.att } else { i.layout }).ops() {
+            let part = match kind {
+                p::Lit => AssemblyPart::Literal(tables::string(usize::from(n))),
+                p::TextXmm => AssemblyPart::Register {
+                    name: "xmm0",
+                    fixed: true,
+                },
+                p::RoundingControl => {
+                    AssemblyPart::Literal(i.rounding.expect("rounding template").decorator())
+                }
+                p::Broadcast | p::ZeroMask | p::Sae => continue,
+                _ => {
+                    let op = if att {
+                        i.operands.get(usize::from(n & 255))
+                    } else {
+                        ordered.next()
+                    };
+                    let Some(op) = op else {
+                        continue;
+                    };
+                    if matches!(kind, p::ImplicitSt0 | p::ImplicitOne) {
+                        continue;
+                    }
+                    match op.value {
+                        OperandValue::Register(r) => AssemblyPart::Register {
+                            name: r.name_in(i.mode).unwrap_or("?"),
+                            fixed: kind == p::Reg,
+                        },
+                        OperandValue::Immediate(_) if kind == p::One => {
+                            AssemblyPart::Literal(if att { "$1" } else { "1" })
+                        }
+                        OperandValue::Immediate(value) => AssemblyPart::Immediate {
+                            value,
+                            width: op.width,
+                            style: match kind {
+                                p::U8Imm => ImmediateStyle::UnsignedByte,
+                                p::PCRelImm => ImmediateStyle::Address,
+                                _ => ImmediateStyle::Operand,
+                            },
+                        },
+                        OperandValue::Memory(value) => AssemblyPart::Memory {
+                            value,
+                            prefix: if att {
+                                ""
+                            } else {
+                                super::format::memory_prefix(i, op.width, kind)
+                            },
+                            absolute_offset: matches!(
+                                kind,
+                                p::MemOffs8 | p::MemOffs16 | p::MemOffs32 | p::MemOffs64
+                            ),
+                            fixed_es: matches!(
+                                kind,
+                                p::DstIdx8 | p::DstIdx16 | p::DstIdx32 | p::DstIdx64
+                            ),
+                        },
+                    }
+                }
+            };
+            visit(part);
         }
     }
 

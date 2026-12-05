@@ -48,6 +48,9 @@ impl Layout {
             .map(|b| (b[0], u16_at(b, 1)))
     }
 }
+pub(super) fn immediate_width(uid: u16) -> u16 {
+    u16::from(RECORDS[usize::from(uid) * 12 + 10]) * 8
+}
 pub(super) fn record(uid: u16) -> Record {
     let r = &RECORDS[usize::from(uid) * 12..];
     let recipe = usize::from(u16_at(r, 2)) * 12;
@@ -75,7 +78,7 @@ pub(super) fn record(uid: u16) -> Record {
         read: &imp[2..read_end],
         write: &imp[read_end..read_end + usize::from(imp[1]) * 2],
         access: u16_at(r, 8),
-        imm_bits: u16::from(r[10]) * 8,
+        imm_bits: immediate_width(uid),
         flow: match r[11] {
             1 => Flow::Jump,
             2 => Flow::Conditional,

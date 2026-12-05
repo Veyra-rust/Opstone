@@ -16,14 +16,8 @@ pub(super) fn num(f: &mut impl fmt::Write, n: u64) -> fmt::Result {
 fn reg(f: &mut impl fmt::Write, r: R, mode: Mode) -> fmt::Result {
     f.write_str(r.name_in(mode).unwrap_or("?"))
 }
-fn mem(
-    f: &mut impl fmt::Write,
-    ins: &Instruction,
-    m: Memory,
-    width: u16,
-    printer: u8,
-) -> fmt::Result {
-    let lead = match printer {
+pub(super) fn memory_prefix(ins: &Instruction, width: u16, printer: u8) -> &'static str {
+    match printer {
         p::anymem => "",
         p::opaquemem
             if matches!(
@@ -53,8 +47,16 @@ fn mem(
             512 => "zmmword ptr ",
             _ => "",
         },
-    };
-    f.write_str(lead)?;
+    }
+}
+fn mem(
+    f: &mut impl fmt::Write,
+    ins: &Instruction,
+    m: Memory,
+    width: u16,
+    printer: u8,
+) -> fmt::Result {
+    f.write_str(memory_prefix(ins, width, printer))?;
     if let Some(r) = m.segment {
         reg(f, r, ins.mode)?;
         f.write_str(":")?

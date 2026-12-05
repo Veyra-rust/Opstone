@@ -1,6 +1,6 @@
 //! Native x86 decoding with Intel and AT&T assembly rendering.
 mod att;
-pub use att::{FormattedInstruction, Syntax};
+pub use att::{AssemblyPart, FormattedInstruction, ImmediateStyle, Syntax};
 mod encoding;
 mod format;
 mod ids;
@@ -156,6 +156,13 @@ impl Instruction {
     /// Internal opcode in the pinned revision's generated instruction table.
     pub fn raw_opcode(&self) -> u16 {
         self.raw_opcode
+    }
+
+    /// Immediate width specified by the opcode table, before the printer
+    /// infers a size from the destination or the encoding.
+    pub fn immediate_width(&self) -> Option<u16> {
+        let width = tables::immediate_width(self.raw_opcode);
+        (width > 0).then_some(width)
     }
 
     pub fn mnemonic(&self) -> &str {

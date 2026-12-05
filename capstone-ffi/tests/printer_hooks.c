@@ -21,13 +21,20 @@ static int intercept(char *dst, size_t cap, const char *fmt, va_list ap) {
   for (int i = 0; i < ret && (size_t)i + 1 < cap; i++) {
     unsigned v = (unsigned char)dst[i];
     mix(v);
-    if (rewrite && v >= 'a' && v <= 'z')
+    if (rewrite == 4 && v >= 'a' && v <= 'z')
       dst[i] = (char)(v - 'a' + 'A');
-    if (rewrite && v >= '0' && v <= '9')
+    if (rewrite == 4 && v >= '0' && v <= '9')
       dst[i] = (char)('0' + (v - '0' + 1) % 10);
   }
   mix(0);
   calls++;
+  if (rewrite == 16) {
+    // A callback may produce a different-length result. The next callback
+    // must receive the capacity left by that substituted text.
+    if (cap) dst[0] = cap > 1 ? '~' : '\0';
+    if (cap > 1) dst[1] = '\0';
+    return 1;
+  }
   return ret;
 }
 int main(void) {
@@ -59,7 +66,8 @@ int main(void) {
     cs_option(h, CS_OPT_UNSIGNED, flags & 2 ? CS_OPT_ON : CS_OPT_OFF);
     calls = 0;
     digest = UINT64_C(14695981039346656037);
-    rewrite = flags & 4;
+    rewrite = flags & (4 | 16);
+    cs_option(h, CS_OPT_DETAIL, flags & 8 ? CS_OPT_OFF : CS_OPT_ON);
     size_t left = len;
     uint64_t pc = UINT64_C(0x1122334455667788);
     const uint8_t *p = req + 8;

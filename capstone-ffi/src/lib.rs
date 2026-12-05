@@ -304,6 +304,7 @@ fn next(
     code: &[u8],
     offset: usize,
     pc: u64,
+    iterator: bool,
 ) -> Option<(cs_insn, Option<Box<cs_detail>>, usize)> {
     let remaining = code.get(offset..)?;
     if remaining.is_empty() {
@@ -330,6 +331,12 @@ fn next(
             if let Some(canonical) = table.and_then(|t| t.lookup('i', rec.id)) {
                 name.apply(canonical, &mut slot.mnemonic);
             }
+        }
+        // 5.0.9 cs_disasm_iter adds the comparison predicate after fill_insn.
+        // The bulk entry point explicitly exempts X86_INS_VCMP.
+        const X86_INS_VCMP: u32 = 797;
+        if iterator && cfg.arch == 3 && slot.id == X86_INS_VCMP {
+            slot.id += unsafe { rec.detail.__bindgen_anon_1.x86.avx_cc };
         }
         let extra = cfg.detail.then(|| Box::new(rec.detail));
         (rec.size, extra, false)
@@ -401,6 +408,7 @@ pub unsafe extern "C" fn cs_disasm(
             code,
             offset,
             address.wrapping_add(offset as u64),
+            false,
         )?;
         offset += advance;
         Some((row, detail))
@@ -444,7 +452,7 @@ pub unsafe extern "C" fn cs_disasm_iter(
     let Some(data) = bytes(*code, *size) else {
         return false;
     };
-    let Some((r, e, advance)) = next(&cfg, &h.state, h.heap, data, 0, *address) else {
+    let Some((r, e, advance)) = next(&cfg, &h.state, h.heap, data, 0, *address, true) else {
         return false;
     };
     if !allocation::replace(slot, r, e, cfg.arch) {

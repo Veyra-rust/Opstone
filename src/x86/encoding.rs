@@ -391,7 +391,9 @@ pub(super) fn identify<const STABLE: bool>(
         if p.op_size { 0x66 } else { 0 },
         if p.addr_size { 0x67 } else { 0 },
     ];
-    let vector = p.read_vector::<STABLE>(first, long, &mut input)?;
+    // The 5.x decoder consumes REX and VEX/EVEX/XOP at the same prefix
+    // position. A byte following REX is decoded as an ordinary opcode.
+    let vector = (!STABLE || p.rex == 0) && p.read_vector::<STABLE>(first, long, &mut input)?;
     let addr_bits = match (mode, p.addr_size) {
         (Mode::X64, false) => 64,
         (Mode::X16, false) | (Mode::X32, true) => 16,

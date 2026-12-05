@@ -32,7 +32,11 @@ def mcu_cases():
             yield 17, profiles[m], 0, data
 
 
-def cases():
+def cases(arches):
+    if not arches or 3 in arches:
+        from x86_printer_cases import cases as x86_cases
+
+        yield from x86_cases()
     yield from mcu_cases()
     for _, m, flags, data, _ in mips_cases():
         if data and flags in (0, 8):
@@ -83,9 +87,9 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
 
     def rows():
-        for a, mode, syntax, b in cases():
+        for a, mode, syntax, b in cases(args.arch):
             if not args.arch or a in args.arch:
-                for flags in (0, 1, 6, 7):
+                for flags in (0, 1, 4, 6, 7, 8, 17, 26) if a == 3 else (0, 1, 6, 7):
                     yield a, mode, syntax, b, flags
 
     with tempfile.TemporaryDirectory() as tmp:
