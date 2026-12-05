@@ -7,6 +7,7 @@ struct Common(
 );
 #[path = "arm_encoding.rs"]
 mod arm_encoding;
+pub(crate) use arm_encoding::writer_uid;
 #[path = "arm_printer.rs"]
 mod arm_printer;
 #[path = "arm_sysregs.rs"]

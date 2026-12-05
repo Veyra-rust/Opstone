@@ -36,6 +36,8 @@ jobs:
           python3 tools/stable/gen_mips.py target/capstone-git --check
           python3 tools/stable/gen_m680x.py target/capstone-git --check
           python3 tools/stable/gen_powerpc.py target/capstone-git --check
+          python3 tools/stable/gen_arm64_callbacks.py target/capstone-git --check
+          python3 tools/stable/gen_arm_printer.py target/capstone-git --check
           python3 tools/stable/gen_arm64_selector.py --check target/capstone-git
           python3 tools/stable/gen_systemz.py target/capstone-git --check
           python3 tools/stable/gen_tricore.py target/capstone-git --check
@@ -68,6 +70,8 @@ jobs:
         run: |
           python3 capstone-ffi/tools/check_printers.py
           python3 capstone-ffi/tools/check_dsp_callbacks.py
+          python3 capstone-ffi/tools/check_arm64_callbacks.py
+          python3 capstone-ffi/tools/check_arm_printers.py
       - name: Compare BPF opcode and operand records
         run: python3 capstone-ffi/tools/check_bpf.py
       - name: Compare RISC-V modes, selectors and stream records
@@ -109,6 +113,10 @@ jobs:
             target/stable-abi/sh/summary.json
             target/stable-abi/m680x/summary.json
             target/stable-abi/powerpc/summary.json
+            target/stable-abi/arm64-callbacks/summary.json
+            target/stable-abi/arm-printer-sweep/summary.json
+            target/stable-abi/arm-printer-sweep/mismatches.jsonl
+            target/stable-abi/dsp-controls/summary.json
             target/stable-abi/arm-sweep/summary.json
             target/stable-abi/arm-sweep/mismatches.jsonl
             target/stable-abi/arm-holdout/summary.json

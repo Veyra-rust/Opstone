@@ -38,3 +38,27 @@ python3 capstone-ffi/tools/differential.py --arch AArch64 --strict --opposite-en
 ```
 
 The expanded check writes field-level counts and mismatch rows under `target/stable-abi/arm64-expanded`. Its `--quick` option runs 29,728 queries for a shorter local check.
+
+## Custom formatting callback
+
+When a C client installs `cs_opt_mem.vsnprintf`, the ARM64 adapter uses the release's canonical and alias printer programs to distinguish literal text from formatted fragments. It replays the promoted arguments and accounts for replacement text when computing the next capacity. Typed vector lists and generic system register names also format into private buffers with capacities 32 and 128. The generator evaluates the pinned writer once per opcode, interns its helper and literal sequences, and packs the programs into a 97,802-byte table.
+
+The callback client runs each input in four configurations, including detail off, unsigned operands, the iterator, modified letters and digits, and replacement with a one-character string. It compares each format string, capacity, promoted argument and formatted piece as a trace digest. It compares the returned ID, size, mnemonic and operand text directly.
+
+| Inputs | C disassembly queries | Calls to the application formatter | Exact queries |
+| --- | ---: | ---: | ---: |
+| Official fixtures and expanded corpus | 1,895,360 | 2,605,400 | 1,895,360 |
+| 262,144 additional words, seed 0x41524d3634484f4c | 1,048,576 | 551,936 | 1,048,576 |
+| 262,144 independent words, seed 0x41524d3634484f32 | 1,048,576 | 551,964 | 1,048,576 |
+| **Total** | **3,992,512** | **3,709,300** | **3,992,512** |
+
+The first additional seed exposed a signed logical-immediate spelling difference for `ands x3, x19, #-3`. Its regression check now passes. Both additional seeds matched all public fields on all 524,288 queries, including 186,475 accepted instructions. Combined with the expanded record run, this gives 993,728 exact record comparisons and 515,659 accepted instructions, ahead of the separate official-fixture passes.
+
+```sh
+python3 tools/stable/gen_arm64_callbacks.py --check "$CAPSTONE"
+python3 capstone-ffi/tools/check_arm64_callbacks.py
+for seed in 0x41524d3634484f4c 0x41524d3634484f32; do
+    python3 capstone-ffi/tools/check_arm64.py --seed "$seed" --count 262144
+    python3 capstone-ffi/tools/check_arm64_callbacks.py --seed "$seed" --count 262144
+done
+```

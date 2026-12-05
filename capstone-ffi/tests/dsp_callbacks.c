@@ -30,6 +30,8 @@ static int format(char *dst, size_t left, const char *fmt, va_list ap) {
   fputs("=>", stdout);
   escaped(observation);
   calls++;
+  if (mutate == 2 && fmt[0] == '#')
+    return snprintf(dst, left, "!%s", observation);
   if (mutate && !strcmp(fmt, "b%s"))
     return snprintf(dst, left, "ble+");
   if (mutate &&
@@ -52,6 +54,9 @@ static void run(csh h, unsigned mode, const uint8_t *data, size_t n,
     escaped(slot->mnemonic);
     putchar('/');
     escaped(slot->op_str);
+    if (mode == 8 && slot->detail)
+      printf("(%d,%d,%d)", slot->detail->arm.writeback,
+             slot->detail->arm.post_index, slot->detail->writeback);
     if (mode % 3 == 2 && mode < 3)
       printf("(%u,%u,%d)", slot->detail->ppc.bc, slot->detail->ppc.bh,
              slot->detail->ppc.update_cr0);
@@ -127,6 +132,23 @@ int main(int argc, char **argv) {
     }
     cs_close(&m68k);
     cs_close(&tricore);
+    csh a32, thumb;
+    assert(!cs_open(CS_ARCH_ARM, CS_MODE_ARM, &a32));
+    assert(!cs_open(CS_ARCH_ARM, CS_MODE_THUMB, &thumb));
+    const uint8_t arm_in[] = {1,    0,    0x80, 0xe2, 0x10, 0x0c,
+                              0xc2, 0xf2, 0,    0x0a, 0xb0, 0xee};
+    const uint8_t thumb_in[] = {0xdf, 0xf8, 0x08, 0x70, 0x03,
+                                0x20, 0xd0, 0xe8, 0x10, 0xf0};
+    for (unsigned d = 0; d < 2; ++d) {
+      assert(!cs_option(a32, CS_OPT_DETAIL, d ? CS_OPT_ON : CS_OPT_OFF));
+      assert(!cs_option(thumb, CS_OPT_DETAIL, d ? CS_OPT_ON : CS_OPT_OFF));
+      for (mutate = 0; mutate < 3; ++mutate) {
+        run(a32, 8, arm_in, sizeof arm_in, 0x1000);
+        run(thumb, 8, thumb_in, sizeof thumb_in, 0x1000);
+      }
+    }
+    cs_close(&a32);
+    cs_close(&thumb);
   }
   for (int m = 0; m < 6; m++)
     cs_close(&h[m]);

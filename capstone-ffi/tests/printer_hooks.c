@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 static uint64_t digest;
 static unsigned calls, rewrite;
 static void mix(unsigned n) {
@@ -37,9 +38,10 @@ static int intercept(char *dst, size_t cap, const char *fmt, va_list ap) {
   }
   return ret;
 }
-int main(void) {
+int main(int argc, char **argv) {
   cs_opt_mem hooks = {malloc, calloc, realloc, free, intercept};
-  assert(!cs_option(0, CS_OPT_MEM, (size_t)&hooks));
+  if (!(argc > 1 && strcmp(argv[1], "--plain") == 0))
+    assert(!cs_option(0, CS_OPT_MEM, (size_t)&hooks));
   uint8_t req[40];
   csh h = 0;
   cs_insn *slot = NULL;

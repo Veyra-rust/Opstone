@@ -392,7 +392,12 @@ pub(super) fn decode(bytes: &[u8], pc: u64, endian: Endian, unsigned: bool) -> O
         {
             if *v < 0 {
                 if let Some((before, _)) = r.args.rsplit_once(", #") {
-                    r.args = format!("{before}, #-0x{:x}", v.unsigned_abs());
+                    let magnitude = v.unsigned_abs();
+                    r.args = if magnitude < 10 {
+                        format!("{before}, #-{magnitude}")
+                    } else {
+                        format!("{before}, #-0x{magnitude:x}")
+                    };
                 }
             }
         }
@@ -504,6 +509,12 @@ mod tests {
         );
         assert!(decode(&[0; 3], 0, Endian::Little, false).is_none());
         assert!(decode(&0x69000000_u32.to_le_bytes(), 0, Endian::Little, false).is_none());
+    }
+
+    #[test]
+    fn small_negative_logical_masks_are_decimal() {
+        let insn = decode(&0xf27efa63_u32.to_le_bytes(), 0, Endian::Little, false).unwrap();
+        assert_eq!(insn.args, "x3, x19, #-3");
     }
 
     #[test]

@@ -33,6 +33,9 @@ def mcu_cases():
 
 
 def cases(arches):
+    if not arches or 0 in arches:
+        from arm_printer_cases import cases as arm_cases
+        yield from arm_cases()
     if not arches or 3 in arches:
         from x86_printer_cases import cases as x86_cases
 
@@ -89,7 +92,7 @@ def main():
     def rows():
         for a, mode, syntax, b in cases(args.arch):
             if not args.arch or a in args.arch:
-                for flags in (0, 1, 4, 6, 7, 8, 17, 26) if a == 3 else (0, 1, 6, 7):
+                for flags in (0, 1, 4, 6, 7, 8, 17, 26) if a in (0,3) else (0, 1, 6, 7):
                     yield a, mode, syntax, b, flags
 
     with tempfile.TemporaryDirectory() as tmp:

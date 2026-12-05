@@ -34,6 +34,12 @@ FIELDS = (
 PART = ("value", "lane", "vas", "shift", "shift_value", "ext", "access")
 
 
+def random_words(seed, count):
+    rng = random.Random(seed)
+    for n in range(count):
+        yield "fresh_random", n % 4, 32 * ((n >> 2) & 1), rng.getrandbits(32)
+
+
 def cases(quick=False):
     leaves = leaf_inputs(
         WORK / "upstream/arch/AArch64/AArch64GenDisassemblerTables.inc", 3
@@ -122,7 +128,9 @@ def compare(args):
             check=True,
         )
         binaries.append(executable)
-    items = list(cases(args.quick))
+    items = list(
+        cases(args.quick) if args.seed is None else random_words(args.seed, args.count)
+    )
     wire = b"".join(
         bytes([m, flags | ((idx >> 3) & 1), 4, m >> 1])
         + w.to_bytes(4, "big" if m % 2 else "little")
@@ -208,5 +216,11 @@ if __name__ == "__main__":
     p.add_argument("--rust", type=Path, default=WORK / "rust/release")
     p.add_argument("--output", type=Path, default=WORK / "arm64-expanded")
     p.add_argument("--quick", action="store_true")
+    p.add_argument(
+        "--seed",
+        type=lambda v: int(v, 0),
+        help="run only a fresh fixed-seed word corpus",
+    )
+    p.add_argument("--count", type=int, default=65536)
     a = p.parse_args()
     raise SystemExit(0 if compare(a) else 1)

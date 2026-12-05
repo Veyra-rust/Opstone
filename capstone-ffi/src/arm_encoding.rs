@@ -23,7 +23,7 @@ fn select(
     word: u32,
     profile: u8,
     public: u32,
-) -> Option<(u16, u8, &'static EncodingMeta)> {
+) -> Option<(u16, u16, u8, &'static EncodingMeta)> {
     let mut pos = 0;
     let mut current = 0;
     let field = |start: u8, len: u8| (word >> start) & (u32::MAX >> (32 - u32::from(len)));
@@ -64,7 +64,7 @@ fn select(
                         | (58, 378)
                 );
                 if row != 0 && (public == u32::from(id) || equivalent) {
-                    return Some((id, wb, data::RECORDS.get(row as usize)?));
+                    return Some((uid as u16, id, wb, data::RECORDS.get(row as usize)?));
                 }
                 if op == 5 {
                     return None;
@@ -94,6 +94,19 @@ pub(super) fn lookup(
     size: usize,
     public: u32,
 ) -> Option<(u16, u8, &'static EncodingMeta)> {
+    lookup_row(mode, bytes, size, public).map(|(_, id, wb, meta)| (id, wb, meta))
+}
+
+pub(crate) fn writer_uid(mode: u32, bytes: &[u8], size: usize, public: u32) -> Option<u16> {
+    lookup_row(mode, bytes, size, public).map(|row| row.0)
+}
+
+fn lookup_row(
+    mode: u32,
+    bytes: &[u8],
+    size: usize,
+    public: u32,
+) -> Option<(u16, u16, u8, &'static EncodingMeta)> {
     let half = |b: &[u8]| {
         let v = *b.first_chunk::<2>()?;
         Some(u32::from(if mode >> 31 != 0 {
@@ -194,9 +207,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
         }
         return;
     }
-    let Some((id, wb, EncodingMeta(read, write, groups, access))) =
-        lookup(mode, bytes, r.size, r.id)
-    else {
+    let Some((id, wb, EncodingMeta(read, write, groups, access))) = lookup(mode, bytes, r.size, r.id) else {
         return;
     };
     r.id = u32::from(id);
@@ -290,10 +301,7 @@ pub(super) fn finish(r: &mut Record, mode: u32, bytes: &[u8]) {
             }
         } else if mem.is_some_and(|m| k > m) {
             u8::from(op.type_ == super::ARM_OP_REG)
-        } else if (name.starts_with("ldr")
-            && name != "ldrd"
-            && op.type_ == super::ARM_OP_MEM
-            && mode & 16 != 0)
+        } else if (name.starts_with("ldr") && name != "ldrd" && op.type_ == super::ARM_OP_MEM && mode & 16 != 0)
             && unsafe { op.__bindgen_anon_1.mem.base } == ARM.reg(Some("pc"))
         {
             1

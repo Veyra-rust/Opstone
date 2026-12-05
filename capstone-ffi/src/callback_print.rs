@@ -58,8 +58,10 @@ macro_rules! emit {
     };
 }
 
-#[path = "callbacks_dsp.rs"]
+#[path="callbacks_dsp.rs"]
 mod dsp;
+mod aarch64;
+mod arm;
 mod mcus;
 mod mips_sparc;
 pub(crate) mod x86;
@@ -135,7 +137,7 @@ pub(super) fn render(
     slot: &mut cs_insn,
 ) -> bool {
     let arch = cfg.arch;
-    if !matches!(arch, 2..=17) {
+    if !matches!(arch, 0..=17) {
         return false;
     }
     let mut out = Stream {
@@ -144,14 +146,24 @@ pub(super) fn render(
         callback: cb,
     };
     match arch {
+        1 => {
+            let Some(&data) = bytes.first_chunk::<4>() else { return false };
+            let word = if cfg.mode >> 31 != 0 {
+                u32::from_be_bytes(data)
+            } else {
+                u32::from_le_bytes(data)
+            };
+            aarch64::render(&mut out, r, word);
+        }
+        0 => arm::render(&mut out, cfg, r, bytes),
         8 => mcus::m68k(&mut out, r, slot.address),
         17 => mcus::tricore(&mut out, cfg, bytes, slot.address),
-        4 => dsp::powerpc(&mut out, cfg, r, bytes, slot),
+        4 => dsp::powerpc(&mut out,cfg,r,bytes,slot),
         6 => dsp::systemz(&mut out, bytes, slot.address),
-        9 => dsp::c64x(&mut out, cfg, bytes, slot.address),
+        9 => dsp::c64x(&mut out,cfg,bytes,slot.address),
         3 => x86::render(&mut out, cfg, r, bytes, slot.address),
-        2 | 5 => mips_sparc::render(&mut out, cfg, bytes, slot.address),
-        7 | 15 => numeric::render(&mut out, cfg, r, bytes, slot.address),
+        2 | 5 => mips_sparc::render(&mut out,cfg,bytes,slot.address),
+        7 | 15 => numeric::render(&mut out,cfg,r,bytes,slot.address),
         10 => m680x::render(&mut out, cfg, r),
         12 => mos::render(&mut out, cfg, r, bytes),
         16 => sh::render(&mut out, r),

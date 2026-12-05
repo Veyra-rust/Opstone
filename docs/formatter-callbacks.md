@@ -42,3 +42,22 @@ On arm64 macOS, **1,594,176/1,594,176 requests** matched Capstone 5.0.9 for deco
 ```sh
 python3 capstone-ffi/tools/check_printers.py --arch 3
 ```
+
+## ARM and Thumb
+
+The C adapter uses the selected 5.0.9 opcode's assembly-printer recipe to forward signed and unsigned immediates, register shifts, coprocessor operands, addresses, vector lanes, alignment and floating-point constants. A host C client also replaces an immediate with text containing `!` and checks the resulting ARM writeback and post-index fields.
+
+On arm64 macOS, all 182,112 requests from the release ARM MC suite matched, including 90,240 calls to the registered formatter. The cases exercise both byte orders, register-name syntaxes, detail settings, bulk and iterator calls, and substitutions of different lengths.
+
+A separate four-way comparison runs both libraries with their stock formatter and with a registered callback. In 598,900 requests using the release fixtures, selector inputs and 12,000 seeded windows per mode, 598,004 stock records agreed and all 598,004 callback results agreed. The other requests comprised 580 stock decode-status differences and 316 stock record differences. Increasing the seeded windows to 60,000 produced 2,133,812 matching stock records out of 2,134,900 requests, with zero callback differences on those records. These counts measure ID, size, mnemonic, operand text, calls and callback arguments. The JSONL file records the input and both libraries' outputs for remaining differences.
+
+```sh
+python3 tools/stable/gen_arm_printer.py /path/to/capstone --check
+python3 capstone-ffi/tools/check_printers.py --arch 0
+python3 capstone-ffi/tools/check_arm_printers.py
+python3 capstone-ffi/tools/check_arm_printers.py --random-count 60000
+```
+
+## ARM64
+
+The default run matched all 1,895,360 requests across the release fixtures and expanded encoding corpus. Two independent 262,144-word samples brought the total to 3,992,512 exact callback comparisons. The C client checks callback arguments and capacities for alias templates, system-register names and vector lists as well as the rendered instruction. [ARM64 measurements and reproduction commands](arm64-stable.md)
