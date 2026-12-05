@@ -1,8 +1,26 @@
 # Opstone progress and roadmap
 
-**Status on 5 December 2026.** Opstone ships eighteen native architecture backends. AArch64 has a passing example for every opcode in the pinned decoder. All three x86 modes match the tested Intel and AT&T records. AArch32 matches all 42 ARM and 45 Thumb instructions in the compiler samples. It also decodes all 19,369 valid upstream A32 and Thumb fixture records. Six A32 records differ in register access.
+**Status on 5 December 2026.** Opstone `bf4396d5cbf291bc15d1a086bc84ae3538e85355` is the verified engine pin for Veyra and the separately built Capstone 5.0.9 C library. All 18 release architectures ship in Rust. The core has zero Cargo dependencies and forbids unsafe code. Both artifact builds work offline from the checked-in tables. The C conformance jobs passed on macOS and Linux, with additional binary-client and API checks on Win64 and i686 Linux. [Stable C conformance](https://github.com/Veyra-rust/Opstone/actions/runs/47490766498) · [Windows and 32-bit Linux](https://github.com/Veyra-rust/Opstone/actions/runs/47490766551)
+
+**Native Rust coverage.** AArch64 has a passing example for every opcode in the pinned decoder. All three x86 modes match the tested Intel and AT&T records. AArch32 matches all 42 ARM and 45 Thumb instructions in the compiler samples. It also decodes all 19,369 valid upstream A32 and Thumb fixture records. Six A32 records differ in register access.
 
 The original AArch64, Intel x86 and compiled-stream baselines cover Opstone `c9a7507` against Capstone `3fac3cf`. The ARM fixture table includes the later scalar and Thumb changes. The library builds offline with zero Cargo dependencies. Opstone owns the Rust decoding and formatting code. The checked-in tables derive from attributed Capstone and LLVM sources. [Measured Opstone revision](https://github.com/Veyra-rust/Opstone/commit/c9a7507754681b9ecfea0cf63585596555b61788) · [Attribution](NOTICE)
+
+## Build, verify and benchmark
+
+Run from the repository root. The first three commands use the checked-in Rust sources and tables. The remaining commands use the reference checkout for differential tests and the release-mode AArch64 benchmark.
+
+```sh
+cargo build --release --locked --offline --lib --example probe
+cargo test --locked --offline
+cargo build --release --locked --offline --manifest-path capstone-ffi/Cargo.toml --target-dir target/stable-abi/rust
+sh capstone-ffi/tools/prepare-reference.sh /path/to/capstone
+python3 capstone-ffi/tools/inventory.py
+sh tools/build-reference.sh /path/to/capstone
+python3 tools/benchmark.py --checkout /path/to/capstone --rounds 4000 --samples 5
+```
+
+The native AArch64 oracle uses `3fac3cfada378a610c23c39cc027df449c27f5be` from the supplied checkout's `next` branch. The stable C tests read tag 5.0.9 at `022575848782a4801fd150fdbc927effcbca0864`. [AArch64 measurements](docs/results.md) · [Clean-build and differential commands](docs/verification.md) · [Stable C client checks](docs/compatibility.md)
 
 ## What ships today
 
@@ -45,7 +63,7 @@ Two seeded runs also matched acceptance and text on 40,960 instruction windows. 
 
 ## Veyra integration
 
-**Veyra-ready for all six modes.** The production patch targets Veyra `38a82e0` and pins Opstone `bf4396d`. The earlier pin `6355cc3` passed all 42 Rust tests, the linked compiler matrix, ARM/Thumb interworking, Mach-O and the local macOS CoreVideo regression. Ubuntu CI built and tested the patch twice, once with the production pin and once with Opstone `7f1268d`. Each job unpacked the release in a clean container with Capstone absent and exercised ARM64, ARM64e, x86, x86-64, ARM32 and Thumb. Adoption in Veyra remains a separate downstream change. [Patch and commands](docs/veyra.md) · [Both CI jobs and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47487989466)
+**Veyra-ready for all six modes.** The production patch targets Veyra `38a82e0` and pins Opstone `bf4396d`. This pair passed all 42 Rust tests, the linked compiler matrix, ARM/Thumb interworking, Mach-O and the local macOS CoreVideo regression. Ubuntu CI exercised ARM64, ARM64e, x86, x86-64, ARM32 and Thumb from the packaged CLI in a clean container with Capstone absent. Both the locked dependency and the local checkout passed. The patch is ready for downstream review. [Patch and reproduction commands](docs/veyra.md) · [Clean-host CI and package artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47490766549)
 
 ## Proposed milestones
 
@@ -59,15 +77,19 @@ Two seeded runs also matched acceptance and text on 40,960 instruction windows. 
 
 The priority order is a proposal. A new measurement should name the Opstone and Capstone commits, update both ARM fixture rows from the same run, and link the report that supports the change. [Verification commands](docs/verification.md) · [Multi-mode benchmarks](docs/multimode-results.md#release-throughput) · [BPF, RISC-V and EVM benchmarks](docs/portable-benchmarks.md)
 
+## Reuse for another architecture
+
+The shared Rust iterator, virtual-address tracking, typed decode errors and independent formatter already serve fixed- and variable-width instruction sets. The same C comparison client can exercise two libraries and report operand, text and cursor differences separately. Keep opcode selection, stream state and register semantics in each backend. Thumb predication and x86 mode-dependent register names both required architecture-specific state or rules. Preserve separate witnesses for numeric IDs and for printed aliases when adding the next backend. [Backend API](src/lib.rs) · [Verification](docs/verification.md)
+
 ## Standalone replacement work
 
 The separately built C library targets Capstone 5.0.9 at `022575848782a4801fd150fdbc927effcbca0864`. All 18 of its architectures now decode and the library reports support for the aggregate architecture query. On arm64 macOS, 378 ABI layout comparisons passed and an unchanged executable linked to 5.0.9 ran against the Rust shared library. All 55 unmodified C client/configuration pairs and the Opstone C controls matched the pinned library. Twenty-three original Python scripts matched byte for byte, including the aggregate suite. SuperH’s original Python example reaches the same attribute error with both libraries. Correcting its size-field access produced 175 matching lines.
 
-The stable C adapter decoded all 12,836 upstream ARM64, ARM and x86 fixture rows. All 12,836 matched both text fields. Against the ordinary C build, 12,828 matched every measured field. ARM64 matched all 4,400 fixtures, ARM matched all 5,691, and x86 matched 2,737 of 2,745. The stable ARM64 inventory found exact witnesses for all 1,265 assignable IDs and accounts for the remaining 23 declared IDs. Across the expanded and held-out ARM64 samples, all 993,728 records matched, including both public writeback flags. With automatic zero initialization of local variables in the same C sources, x86 matched all 2,745 rows. A further 10,091 ARM/ARM64 comparisons passed with high addresses, reversed byte order and rendering options. The shim honors allocation and free callbacks for public handles and instruction records. Win64 MSVC and i686 Linux also passed the public-layout and unmodified-binary checks. Internal allocation behavior and held-out field parity remain open compatibility work. [Host CI](https://github.com/Veyra-rust/Opstone/actions/runs/47489281877) · [ARM64 ID coverage](docs/arm64-stable.md) · [Stable inventory and commands](docs/compatibility.md)
+The stable C adapter decoded all 12,836 upstream ARM64, ARM and x86 fixture rows. All 12,836 matched both text fields. Against the ordinary C build, 12,828 matched every measured field. ARM64 matched all 4,400 fixtures, ARM matched all 5,691, and x86 matched 2,737 of 2,745. The stable ARM64 inventory found exact witnesses for all 1,265 assignable IDs and accounts for the remaining 23 declared IDs. Across the expanded and held-out ARM64 samples, all 993,728 records matched, including both public writeback flags. With automatic zero initialization of local variables in the same C sources, x86 matched all 2,745 rows. A further 10,091 ARM/ARM64 comparisons passed with high addresses, reversed byte order and rendering options. The shim honors allocation and free callbacks for public handles and instruction records. Win64 MSVC and i686 Linux also passed the public-layout and unmodified-binary checks. The full release build is the compatibility target. The ordinary C compiler leaves some x86 and BPF fields unspecified, and reserved SH encodings and out-of-range TriCore register queries have documented bounds. The native Rust API deliberately retains the direct A32 BLX convention described above. [Host CI](https://github.com/Veyra-rust/Opstone/actions/runs/47490766551) · [ARM64 ID coverage](docs/arm64-stable.md) · [Stable inventory and commands](docs/compatibility.md)
 
 All 449 assignable ARM instruction IDs have exact witnesses in a 264,676-request stable selector run. The other 22 names in the public enum have no assignment in the release. The stable ARM adapter matched all 122,944 requests in the standard sweep and all 581,696 in the second run. Both runs compare public records through bulk and iterator APIs across 16 profile and byte-order combinations. The two runs share their focused inputs. [ARM and Thumb results](docs/arm-stable.md)
 
-The allocator probe matched 111 lifecycle observations across all 18 backends. A 17-architecture instruction run matched all 10,286,488 queries, including 16,441,917 allocation calls and 11,488,648 formatter calls. The separate ARM64 run matched all 1,895,360 queries with both callbacks enabled. The lifecycle suite also covers replacement of compatible callback tables while handles and instruction storage are live, including a callback that changes the formatter during an instruction. [Allocator behavior](docs/stable-allocator.md)
+The allocator probe matched 111 lifecycle observations across all 18 backends. A 17-architecture instruction run matched all 10,287,352 queries, including 16,442,781 allocation calls and 11,489,264 formatter calls. The separate ARM64 run matched all 1,895,360 queries with both callbacks enabled. The lifecycle suite also covers replacement of compatible callback tables while handles and instruction storage are live, including a callback that changes the formatter during an instruction. [Allocator behavior](docs/stable-allocator.md)
 
 The aggregate C API comparison matched 1,580,125 observations, including 227,456 decode requests across all 1,777 architecture and mode combinations accepted by the release, and 898,825 name queries. Additional checks cover caller-owned iterator slots and Thumb predicates carried between bulk and iterator calls. [Public API inventory](docs/stable-public-inventory.md)
 

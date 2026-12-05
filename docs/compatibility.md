@@ -2,9 +2,15 @@
 
 Opstone has two compatibility targets. Its native Rust API follows the local development checkout, Capstone 6.0.0-alpha12 at `3fac3cfada378a610c23c39cc027df449c27f5be`. The separately built `capstone-ffi` crate targets the public header and dynamic library of Capstone 5.0.9. The local annotated tag object `841cee33c3c630cf7d321a64f47aefe7b0b8da99` points to commit `022575848782a4801fd150fdbc927effcbca0864`. Rust records keep their development IDs. C records use the numeric IDs in the 5.0.9 header.
 
+## Verified configuration
+
+Use Opstone `bf4396d5cbf291bc15d1a086bc84ae3538e85355` for the tested full 5.0.9 C interface. At this pin the C clients, architecture record suites, public API inventory, custom callback controls and binary-loader checks passed on their configured hosts. The original Python binding scripts had the same outputs and exit behavior with both libraries, including the SuperH example described below. The same engine is the locked dependency in the Veyra production patch. [Stable C suites](https://github.com/Veyra-rust/Opstone/actions/runs/47490718102) · [Win64 and i686 clients](https://github.com/Veyra-rust/Opstone/actions/runs/47490718129) · [Packaged Veyra](veyra.md)
+
+The qualification covers the default full build with all 18 architectures. Some ordinary C compiler outputs contain unset x86 or BPF fields. Opstone gives those fields deterministic values. The release has undefined behavior for certain reserved SuperH words, out-of-range TriCore register-name queries and some x86 address masks formed by combining incompatible width flags. Opstone bounds those operations. Allocator tests cover the registration order prescribed by the public header and subsequent replacement of compatible hook tables. A diet build, reduced x86 tables and the Capstone 6 C ABI are outside this release target. [x86](x86-stable.md) · [BPF](bpf.md) · [SuperH](sh.md) · [Name-query bounds](stable-public-inventory.md) · [Allocator behavior](stable-allocator.md)
+
 ## Architectures and modes
 
-The stable release has 18 architecture IDs. The mode inventory comes from `include/capstone/capstone.h` and `cs.c` in that release. Partial implementations return disassembly records and have field-level differences. A missing backend returns `CS_ERR_ARCH`.
+The stable release has 18 architecture IDs. The mode inventory comes from `include/capstone/capstone.h` and `cs.c` in that release. Each row links to the measured coverage or identifies the implemented backend.
 
 | Stable ID | Architecture | Stable modes | C adapter |
 |---:|---|---|---|

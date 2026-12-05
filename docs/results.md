@@ -46,3 +46,14 @@ The individual samples show the run-to-run variation on this host, in millions o
 | Opstone total | 1.400 | 1.644 | 2.018 | 1.158 | 1.230 |
 
 Corpus SHA-256 `0f9e2e0de85a37276091a89c97f3991728a0b02452b4cda0a2ce312e7610d615`. Run `python3 tools/benchmark.py --rounds 4000 --samples 5` after building both release probes to regenerate the JSON with unrounded times.
+
+## Release benchmark at the Veyra pin
+
+On 5 December 2026 the paired benchmark was repeated at Opstone `bf4396d5cbf291bc15d1a086bc84ae3538e85355` against the native AArch64 reference `3fac3cfada378a610c23c39cc027df449c27f5be`. Both engines returned identical records for the same 79-instruction, 316-byte corpus before timing. This run used the Apple M4, compiler and OS versions described above, with five samples of 4,000 rounds. Engine order alternated between samples. The table gives median millions of instructions per second.
+
+| Engine | Decode | Format | End to end |
+| --- | ---: | ---: | ---: |
+| Opstone Rust | 3.652 | 30.334 | 3.220 |
+| Capstone C | 8.325 | 2.095 | 1.634 |
+
+Capstone completed the decode phase faster. Opstone rendered predecoded instructions faster and delivered the higher end-to-end rate on this corpus. The full-detail work falls in different phases in the two engines. Reproduce the paired measurement with `python3 tools/benchmark.py --rounds 4000 --samples 5` after building both probes. [Build commands and timing boundaries](verification.md)
