@@ -2,7 +2,7 @@
 
 **Status on 5 December 2026.** Opstone ships three native Rust backends. AArch64 has a passing example for every opcode in the pinned decoder. Both x86 modes match the tested Intel-syntax records. AArch32 matches all 42 ARM and 45 Thumb instructions in the compiler samples. Its largest remaining coverage gap is Thumb-2.
 
-The measurements below cover Opstone `c9a7507` against Capstone `3fac3cf`. The library builds offline with zero Cargo dependencies. Opstone owns the Rust decoding and formatting code. The checked-in tables derive from attributed Capstone and LLVM sources. [Measured Opstone revision](https://github.com/speedyfriend433/Opstone/commit/c9a7507754681b9ecfea0cf63585596555b61788) · [Attribution](NOTICE)
+The measurements below cover Opstone `c9a7507` against Capstone `3fac3cf`. The library builds offline with zero Cargo dependencies. Opstone owns the Rust decoding and formatting code. The checked-in tables derive from attributed Capstone and LLVM sources. [Measured Opstone revision](https://github.com/Veyra-rust/Opstone/commit/c9a7507754681b9ecfea0cf63585596555b61788) · [Attribution](NOTICE)
 
 ## What ships today
 
@@ -28,7 +28,7 @@ In A32, the same assembly can carry different metadata. For `add r1, r2, r3, lsl
 
 ## Veyra integration
 
-Veyra revision `7b467f9` routes ARM64 and ARM64e through Opstone and the other four modes through its legacy Capstone decoder. An isolated build of that revision used an Opstone adapter for all six modes with Capstone disabled. All 41 Rust tests passed, along with the ARM/Thumb interworking checks for predicates, mapped data, veneers and calls that switch instruction state. [Veyra decoder at the tested revision](https://github.com/speedyfriend433/Veyra/blob/7b467f9b2b5bcaa99a316f74de2abd241b77da03/src/decode.rs) · [Reproduce the integration check](tools/modes/check_veyra.py)
+**Veyra-ready for the tested six-mode pipeline.** The integration patch makes Opstone the default for ARM64, ARM64e, x86, x86-64, ARM32 and Thumb on Veyra `8ae6100`. The patch pins Opstone `c9a7507`. All 42 Veyra Rust tests, the linked compiler matrix, Mach-O, ARM/Thumb interworking and the macOS CoreVideo case passed. CI exercised all six modes and the fixture plugin from the packaged executable in a fresh Ubuntu container with Capstone absent. The integration is available as a patch to Veyra. [Patch and reproduction commands](docs/veyra.md) · [Passing CI run at Opstone 5c532b0](https://github.com/Veyra-rust/Opstone/actions/runs/47475040005)
 
 ## Proposed milestones
 
@@ -36,7 +36,7 @@ Veyra revision `7b467f9` routes ARM64 and ARM64e through Opstone and the other f
 | --- | --- | --- |
 | Next · A32 records | Resolve read/write and shift differences. Add missing forms of vector multiply, status-register transfers and store-return-state instructions. | Compare the affected fixture rows by ID, operand, access, register set and text. Record any intentionally different semantics with an encoding and a regression test. |
 | Next · Thumb-2 coverage | Implement missing low-overhead loop forms such as `wls` and `le`, MVE vector loads and stores, and VPT/VPST vector predication across successive instructions. | Check branch targets, vector addressing and predicated instruction sequences against the reference. Rerun the narrow Thumb sweep to catch regressions in existing IT behavior. |
-| Downstream · Veyra adoption | Migrate x86-32 and x86-64 first. Retain the ARM32 and Thumb fallback for unverified families, including those that decode with different metadata. | Run Veyra’s pipeline tests on the adopted revision. Before retiring either ARM fallback, compare the records its lifter consumes on representative binaries and rerun the interworking matrix. |
+| Downstream · Veyra adoption | Review and land the verified six-mode default patch in Veyra. | Run Veyra’s integration checks again at the revision selected for adoption. |
 | Performance · x86 decoding | Profile operand decoding and register-access construction on x86. On the Apple M4 compiler corpus, x86-64 delivered 4.93 million instructions/s end to end against Capstone’s 5.59 million. | Publish before-and-after decode, format and end-to-end medians on the same corpus and settings. Repeat the opcode and seeded-input comparisons after each optimization. |
 | Later · another architecture | Choose the next instruction set from a concrete consumer workload. Reuse the backend trait, stream iterator, typed errors, formatting interface and differential harness. | Deliver one native backend that builds offline, with pinned reference inputs, field-level fixture results, explicit coverage gaps and a release benchmark. |
 
@@ -44,4 +44,4 @@ The priority order is a proposal. A new measurement should name the Opstone and 
 
 ## Standalone replacement work
 
-The Veyra integration now targets `8ae6100`. The reviewable patch corrects stack writeback translation and makes all six modes use Opstone by default. Local verification includes the full linked compiler matrix, ordered push/pop IR effects, Mach-O and the local CoreVideo case, alongside the Rust suite and package tests. The full C compatibility target is Capstone 5.0.9. The architecture figures above describe the native Capstone 6 baseline at `c9a7507`. [Patch, pins and verification](docs/veyra.md)
+The full-library target is Capstone 5.0.9 at `022575848782a4801fd150fdbc927effcbca0864`, including its public C ABI, architectures and modes. The native architecture measurements above used Capstone 6.0.0-alpha12. Veyra’s passing integration covers its six decoder modes and lifter inputs. Broader drop-in compatibility remains in progress.

@@ -12,7 +12,7 @@ With the adapter from Opstone `2866841ae07ed1daf75296d356306999b1951d10`, all 41
 
 The adapter now checks for an explicit memory operand or a base register followed by a register list before mapping writeback to the generic modifier. A stack alias has only its register list. The Thumb form `adds r0, #3` has a tied destination and no explicit memory base. Both can use the normal scalar lifter. Opstone’s public A32 stack records retain writeback and SP read/write effects. A regression verifies that `str r0, [r1, #4]!` and `ldm r0!, {r2,r3}` retain their explicit-base modifier. [Public record regression](../tests/arm_stack.rs)
 
-The compiler tests evaluate unoptimized IR with distinct stack, saved-register and link-register values. For initial SP `S`, push must store the saved register at `S-8`, then LR at `S-4`, then decrement SP by 8. Pop must load the saved register and return target in that order, restore SP and terminate the block with return flow. The matrix checks the original A32 compiler fixture and both narrow and wide Thumb encodings.
+The compiler tests evaluate unoptimized IR with distinct stack, saved-register and link-register values. For initial SP `S`, push must store the saved register at `S-8`, then LR at `S-4`, then decrement SP by 8. Pop must load the saved register and return target in that order, restore SP and terminate the block with return flow. The matrix evaluates the original compiler fixture and checks deterministic A32, narrow Thumb and wide Thumb stack encodings. This also exercises the saved-register contract with compilers that omit the frame on a leaf function.
 
 ## Verification
 
@@ -29,4 +29,4 @@ python3 tools/modes/check_veyra.py --veyra /path/to/Veyra --engine pinned --core
 
 To reproduce the original failure, apply the patch, replace `src/decode/native_modes.rs` with the output of `git -C /path/to/Opstone show 2866841:tools/modes/veyra/native_modes.rs`, build and run `python3 tests/matrix.py --vra target/release/vra --require-linked`. The first failing check is the opaque A32 push.
 
-The Linux workflow also runs the package smoke tests in a fresh Ubuntu container. It checks the installed package list and dynamic loader cache for Capstone before launching the packaged binary. [Workflow](../.github/workflows/veyra.yml)
+At Opstone `5c532b0c26f468841fd53d069d8dd0c6dd1fc266`, Linux CI passed the linked compiler matrix and the clean-host package check. The job built the package, checked that both the Ubuntu 24.04 container’s package list and dynamic loader cache contained no Capstone, and exercised all six modes and the fixture plugin from the archive. The job artifacts include the release archive, checksum and linked-library listing. [Successful CI job and artifacts](https://github.com/Veyra-rust/Opstone/actions/runs/47475040005) · [Workflow](../.github/workflows/veyra.yml)
