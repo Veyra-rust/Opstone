@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Compare C and Rust sizes, alignments and field offsets on the current target."""
 from pathlib import Path
+import argparse
 import os
+import sys
 import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[2]
@@ -29,9 +31,13 @@ types={
     "cs_mos65xx":"am modifies_flags op_count operands",
     "cs_mos65xx_op":"type:type_ reg:__bindgen_anon_1",
 }
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument("--rust-target")
+p.add_argument("--cflag",action="append",default=[])
+args=p.parse_args()
 c=['#include <capstone/capstone.h>', '#include <stddef.h>','#include <stdio.h>','int main(void) {']
 r=['#![allow(dead_code, non_camel_case_types, non_upper_case_globals)]',
-   f'#[path="{root}/capstone-ffi/src/bindings.rs"] mod abi;',
+   f'#[path="{(root / "capstone-ffi/src/bindings.rs").as_posix()}"] mod abi;',
    'use std::mem::{size_of,align_of,offset_of}; use abi::*;', 'fn main() {']
 n=0
 for ty,fields in types.items():
@@ -42,8 +48,14 @@ for ty,fields in types.items():
         r.append(f'println!("{ty}.{k} {{}}",{re});')
 with tempfile.TemporaryDirectory() as tmp:
     t=Path(tmp);(t/'check.c').write_text('\n'.join(c+['}']));(t/'check.rs').write_text('\n'.join(r+['}']))
-    subprocess.run([os.getenv('CC','cc'),'-std=c11','-I',root/'capstone-ffi/include',t/'check.c','-o',t/'c'],check=True)
-    subprocess.run([os.getenv('RUSTC','rustc'),'--edition','2021',t/'check.rs','-o',t/'r'],check=True)
-    a=subprocess.check_output([t/'c']);b=subprocess.check_output([t/'r'])
-    if a!=b:raise SystemExit('Layout mismatch: '+str(set(a.splitlines())^set(b.splitlines())))
+    win=sys.platform=="win32"
+    cexe=t/("c.exe" if win else "c")
+    rexe=t/("r.exe" if win else "r")
+    cc=os.getenv("CC","cl" if win else "cc")
+    compiler=[cc,"/nologo","/std:c11","/I"+str(root/"capstone-ffi/include"),t/"check.c","/Fe:"+str(cexe)] if win else [cc,"-std=c11","-I",root/"capstone-ffi/include",t/"check.c","-o",cexe]
+    subprocess.run([*compiler,*args.cflag],cwd=t,check=True)
+    target=["--target",args.rust_target] if args.rust_target else []
+    subprocess.run([os.getenv("RUSTC","rustc"),"--edition","2021",*target,t/"check.rs","-o",rexe],cwd=t,check=True)
+    a=subprocess.check_output([cexe]).splitlines();b=subprocess.check_output([rexe]).splitlines()
+    if a!=b:raise SystemExit('Layout mismatch: '+str(set(a)^set(b)))
 print(f'{n} size, alignment and field-offset comparisons passed across {len(types)} C types.')

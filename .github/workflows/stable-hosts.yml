@@ -1,0 +1,41 @@
+name: Stable ABI host clients
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: i686-unknown-linux-gnu
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: capstone-engine/capstone
+          ref: 022575848782a4801fd150fdbc927effcbca0864
+          path: target/capstone-host-reference
+      - run: rustup target add ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-multilib
+          python3 capstone-ffi/tools/host_clients.py --target i686-unknown-linux-gnu --reference target/capstone-host-reference
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64
+          python capstone-ffi/tools/host_clients.py --target x86_64-pc-windows-msvc --reference target/capstone-host-reference
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-clients-${{ matrix.target }}
+          path: |
+            target/hosts/*/summary.json
+            target/hosts/*/run/*/*.out
